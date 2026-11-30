@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thrust allocation, interactive</title>
+<meta name="description" content="Interactive diagram of the actuator allocation in solent-usv: how a surge force and a yaw moment become thrust on the WAM-V's two thrusters, and what happens when they saturate.">
+<style>
+  :root { --bg: #151514; --card: #1f1f1e; --text: #e8e6dc; --muted: #a8a69e; --grid: #5f5e5a; --bad: #ff7b6b; --warn: #EF9F27; --ok: #5DCAA5;
+          --teal: #1D9E75; --coral: #D85A30; --purple: #7F77DD; --blue-t: #85B7EB; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  p, li { color: var(--muted); }
+  p { margin: 0 0 12px; }
+  a { color: var(--blue-t); }
+  .card { background: var(--card); border-radius: 12px; padding: 20px; margin: 24px 0; }
+  svg { width: 100%; height: auto; display: block; margin: 8px 0; }
+  svg text { font-family: inherit; font-size: 13px; fill: var(--text); }
+  svg .m { fill: var(--muted); }
+  svg .h { font-size: 15px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; margin: 6px 0; font-size: 14px; color: var(--muted); }
+  .row label { min-width: 210px; }
+  .row input { flex: 1; accent-color: var(--teal); }
+  .row output { min-width: 80px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 12px; }
+  .tile { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  .tile b { display: block; font-size: 17px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  @media (max-width: 560px) { .row { flex-wrap: wrap; } .row label { min-width: 100%; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Thrust allocation, interactive</h1>
+<p>The heading and speed controllers in <a href="https://github.com/adricampos10/solent-usv">solent-usv</a> ask for a surge force X and a yaw moment N. The actuator allocation (<code>gnc/allocation.py</code>) turns them into one thrust per thruster on the WAM-V, within each thruster's limits. It is the only part of the code that knows which boat it drives. The full explanation is in the README section <a href="https://github.com/adricampos10/solent-usv#from-force-and-moment-to-thrust-actuator-allocation">From force and moment to thrust</a>. Not for navigation.</p>
+
+<section class="card">
+  <h2>The WAM-V from above</h2>
+  <p>Bow up. Each arrow is one thruster: teal ahead, coral astern. Body axes are NED-style (x forward, y to starboard), so a positive N turns the boat to starboard, and that needs more thrust on the left.</p>
+  <svg id="boat" viewBox="0 0 680 400" role="img" aria-label="Top view of the WAM-V with one thrust arrow per hull"></svg>
+  <div class="row"><label for="x">Surge force X</label><input id="x" type="range" min="-2000" max="4708" step="10" value="2000"><output id="x-o"></output></div>
+  <div class="row"><label for="n">Yaw moment N (+ to starboard)</label><input id="n" type="range" min="-4000" max="4000" step="10" value="1000"><output id="n-o"></output></div>
+  <div class="tiles">
+    <div class="tile">Common part X/2<b id="t-mean"></b></div>
+    <div class="tile">Differential part N/(2b)<b id="t-diff"></b></div>
+    <div class="tile">State<b id="t-state"></b></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Things to try</h2>
+  <ul>
+    <li><b>X = 2000 N, N = 1000 N·m:</b> the left thruster gives 1487 N and the right 513 N, and the boat turns to starboard.</li>
+    <li><b>X = 0 and N = 1500 N·m:</b> one thruster ahead, the other astern by the same amount. The boat turns on the spot, as in the milestone 1 smoke test.</li>
+    <li><b>X = 0 and N = 3000 N·m:</b> the thruster astern can't give more than 1000 N, so to keep the turn the other one pushes harder and the boat also moves ahead.</li>
+    <li><b>Full ahead (X = 4700 N) and some turn:</b> the thrusters can't give both, so the surge part gives way and the turn is kept. Holding the heading matters more for safety than holding the speed.</li>
+    <li><b>N = ±4000 N·m:</b> beyond the largest moment the WAM-V can make, about 3445 N·m (one thruster at +2354 N, the other at −1000 N). Then the turn is cut too.</li>
+  </ul>
+</section>
+</main>
+<script>
+const C = getComputedStyle(document.documentElement);
+const col = n => C.getPropertyValue('--' + n).trim();
+const $ = id => document.getElementById(id);
+// Same constants and rule as gnc/allocation.py.
+const HALF_BEAM = 1.027, MAX_THRUST = 2354, MIN_THRUST = -1000;
+const fmt = v => Math.round(v).toLocaleString('en-GB');
+
+function allocate(surge, yaw) {
+  const mean = surge / 2, diff = yaw / (2 * HALF_BEAM), maxDiff = (MAX_THRUST - MIN_THRUST) / 2;
+  const diffC = Math.max(-maxDiff, Math.min(maxDiff, diff));
+  const lo = MIN_THRUST + Math.abs(diffC), hi = MAX_THRUST - Math.abs(diffC);
+  const meanC = Math.max(lo, Math.min(hi, mean));
+  return { left: meanC + diffC, right: meanC - diffC, mean, diff, meanC, diffC, yawCut: diffC !== diff, saturated: diffC !== diff || meanC !== mean };
+}
+
+function marker(id, c) {
+  return `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="${col(c)}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
+}
+
+function thrustArrow(x, T) {
+  if (Math.abs(T) < 5) return '';
+  const c = T >= 0 ? 'teal' : 'coral', y0 = T >= 0 ? 290 : 60, y1 = y0 - T / MAX_THRUST * 150;
+  return `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" stroke="${col(c)}" stroke-width="5" stroke-linecap="round" marker-end="url(#a-${c})"/>`;
+}
+
+function draw() {
+  const X = +$('x').value, N = +$('n').value;
+  $('x-o').value = fmt(X) + ' N'; $('n-o').value = fmt(N) + ' N·m';
+  const a = allocate(X, N), svg = $('boat');
+  let s = '<defs>' + ['teal', 'coral', 'purple', 'muted'].map(c => marker('a-' + c, c)).join('') + '</defs>';
+  s += `<line x1="340" y1="30" x2="340" y2="330" stroke="${col('grid')}" stroke-width="0.8" stroke-dasharray="4 4"/>`;
+  s += '<text x="340" y="22" text-anchor="middle" class="m">bow</text>';
+  s += `<rect x="234" y="60" width="32" height="230" rx="14" fill="none" stroke="${col('muted')}" stroke-width="1"/>`;
+  s += `<rect x="414" y="60" width="32" height="230" rx="14" fill="none" stroke="${col('muted')}" stroke-width="1"/>`;
+  s += `<rect x="266" y="130" width="148" height="90" rx="4" fill="none" stroke="${col('grid')}" stroke-width="0.8"/>`;
+  s += `<circle cx="340" cy="175" r="4" fill="${col('muted')}"/>`;
+  s += '<text x="250" y="315" text-anchor="middle" class="m">port (left)</text><text x="430" y="315" text-anchor="middle" class="m">starboard (right)</text>';
+  s += `<line x1="340" y1="340" x2="430" y2="340" stroke="${col('muted')}" stroke-width="0.8" marker-start="url(#a-muted)" marker-end="url(#a-muted)"/>`;
+  s += '<text x="385" y="360" text-anchor="middle" class="m">b = 1.027 m</text>';
+  s += thrustArrow(250, a.left) + thrustArrow(430, a.right);
+  s += `<text x="200" y="270" text-anchor="end" class="h" style="fill:${col(a.left >= 0 ? 'teal' : 'coral')}">${fmt(a.left)} N</text>`;
+  s += `<text x="480" y="270" class="h" style="fill:${col(a.right >= 0 ? 'teal' : 'coral')}">${fmt(a.right)} N</text>`;
+  const moment = 2 * HALF_BEAM * a.diffC;
+  if (Math.abs(moment) < 20) {
+    s += '<text x="340" y="118" text-anchor="middle" class="m">straight ahead</text>';
+  } else {
+    const stbd = moment > 0;
+    s += `<path d="${stbd ? 'M310 150 A40 40 0 0 1 370 150' : 'M370 150 A40 40 0 0 0 310 150'}" fill="none" stroke="${col('purple')}" stroke-width="2" marker-end="url(#a-purple)"/>`;
+    s += `<text x="340" y="118" text-anchor="middle" class="m">turns to ${stbd ? 'starboard' : 'port'} · ${fmt(Math.abs(moment))} N·m</text>`;
+  }
+  svg.innerHTML = s;
+  $('t-mean').textContent = fmt(a.mean) + (a.meanC !== a.mean ? ' → ' + fmt(a.meanC) : '') + ' N';
+  $('t-diff').textContent = '±' + fmt(Math.abs(a.diff)) + (a.yawCut ? ' → ' + fmt(Math.abs(a.diffC)) : '') + ' N';
+  const st = $('t-state');
+  if (!a.saturated) { st.textContent = 'Within limits'; st.style.color = col('ok'); }
+  else if (a.yawCut) { st.textContent = 'Saturated: the turn is cut too'; st.style.color = col('bad'); }
+  else { st.textContent = 'Saturated: surge changed, turn kept'; st.style.color = col('warn'); }
+}
+['x', 'n'].forEach(id => $(id).addEventListener('input', draw));
+draw();
+</script>
+</body>
+</html>

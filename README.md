@@ -152,6 +152,23 @@ This is what milestone 5 compares in simulation, with recordings of each run to 
 
 In the Solent the stream changes with the tide during a passage, so the feedforward is recomputed all the time from the predicted current at the boat's position and the current time, and the integral only has a small residual to follow.
 
+### From force and moment to thrust: actuator allocation
+The heading and speed controllers ask for a surge force X (N) and a yaw moment N (N·m). The allocation layer ([`gnc/allocation.py`](gnc/allocation.py)) turns them into one thrust per thruster. It is the only part that knows which boat it drives: the monohull of milestone 9 would only replace this layer.
+
+On the WAM-V the two thrusters sit b = 1.027 m either side of the centreline. With body axes x forward and y to starboard:
+```math
+X = T_{left} + T_{right} \qquad N = b\,(T_{left} - T_{right})
+```
+so each thruster gets a common part to go ahead and a differential part to turn:
+```math
+T_{left} = \frac{X}{2} + \frac{N}{2b} \qquad T_{right} = \frac{X}{2} - \frac{N}{2b}
+```
+A positive N turns the boat to starboard, so the left thruster pushes harder. For example, X = 2000 N and N = 1000 N·m give a common part of 1000 N and a differential part of 1000 / 2.054 ≈ 487 N: 1487 N on the left, 513 N on the right.
+
+Each thruster gives at most 2354 N ahead but only 1000 N astern (a propeller works worse in reverse). When the request is beyond that, the surge part gives way first and the turn is kept, because holding the heading matters more for safety than holding the speed. Usually that means less speed; but because astern is weaker, a hard turn from rest also gets some thrust ahead (X = 0 and N = 3000 N·m give +1921 N and −1000 N). Only a yaw moment beyond about 3445 N·m (one thruster at +2354 N, the other at −1000 N) is cut too.
+
+> **Try it:** [interactive version](https://adricampos10.github.io/solent-usv/allocation/), with sliders for X and N.
+
 ## System design (SysML v2, Arcadia levels)
 Before I implement each milestone, I model it in **SysML v2 textual notation**, in [`docs/sysml/`](docs/sysml). I organise the model following the four levels of the Arcadia method, one file per level, linked by allocations, so every part of the design traces back to a need in the Solent:
 
