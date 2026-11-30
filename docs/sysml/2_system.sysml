@@ -77,44 +77,46 @@ package SystemAnalysis {
         actor operator : MissionOperator;
         actor traffic : Vessel[0..*];
         objective {
-            doc /* Reach the destination meeting R2.1-R2.7. */
+            doc /* Reach the destination meeting SR1-SR7. */
         }
     }
 
     // ---------- System requirements (derived from the level-1 rules) ----------
-    requirement def <'R2.1'> UnderKeelClearance {
+    // Named SR1-SR7, like OR1-OR5 at level 1. Milestone requirements in
+    // verification.sysml are R<milestone>.<n>.
+    requirement def <'SR1'> UnderKeelClearance {
         doc /* The USV shall not plan or follow a route through water where charted
              * depth plus predicted height of tide is less than its draft plus
              * the safety margin. */
         subject usv : USV;
         attribute safetyMargin : LengthValue;
     }
-    requirement def <'R2.2'> ChannelSide {
+    requirement def <'SR2'> ChannelSide {
         doc /* In a buoyed channel, the USV shall keep the IALA A lateral marks on
              * the correct side for its direction of travel. */
         subject usv : USV;
     }
-    requirement def <'R2.3'> GiveWayWhenCrossing {
+    requirement def <'SR3'> GiveWayWhenCrossing {
         doc /* When crossing with another vessel on its starboard side, the USV shall
              * give way, keeping the closest point of approach above a minimum. */
         subject usv : USV;
         attribute minCpa : LengthValue;
     }
-    requirement def <'R2.4'> KeepOutOfMpz {
+    requirement def <'SR4'> KeepOutOfMpz {
         doc /* The USV shall never enter the Moving Prohibited Zone of a large ship. */
         subject usv : USV;
     }
-    requirement def <'R2.5'> TelemetryRate {
+    requirement def <'SR5'> TelemetryRate {
         doc /* The USV shall report its position to the operator at least once a second. */
         subject usv : USV;
         attribute minRate : FrequencyValue = 1 [Hz];
     }
-    requirement def <'R2.6'> StopCommand {
+    requirement def <'SR6'> StopCommand {
         doc /* On a stop command, the USV shall set thrust to zero within 1 s. */
         subject usv : USV;
         attribute maxDelay : TimeValue = 1 [s];
     }
-    requirement def <'R2.7'> TrackKeeping {
+    requirement def <'SR7'> TrackKeeping {
         doc /* In a cross tidal stream of up to 1 m/s (about 2 knots), the USV shall
              * keep its cross-track error below 10 m once settled on a leg. */
         subject usv : USV;

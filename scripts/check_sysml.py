@@ -21,8 +21,14 @@ VIEWS = [
     ("2_system_requirements", "%viz --view=Tree SystemAnalysis::systemRequirements"),
     ("3_logical_architecture", "%viz --view=Interconnection LogicalArchitecture::LogicalUSV"),
     ("3_operating_mode", "%viz --view=State LogicalArchitecture::OperatingMode"),
+    ("3_motion_controller", "%viz --view=Interconnection LogicalArchitecture::MotionController"),
+    ("3_route_following", "%viz --view=State LogicalArchitecture::RouteFollowing"),
     ("4_physical_architecture", "%viz --view=Interconnection PhysicalArchitecture::PhysicalUSV"),
+    ("verification_milestone2", "%viz --view=Tree Verification::milestone2Requirements"),
 ]
+
+# Horizontal gap between boxes, where the default is too wide for a view.
+NODESEP = {"3_motion_controller": 60}
 
 
 def run(client, code):
@@ -50,8 +56,9 @@ def run(client, code):
             return "".join(texts), svgs, failed
 
 
-def spaced(svg):
-    """Re-render a diagram with more room between boxes, so port labels don't overlap.
+def spaced(svg, nodesep=220):
+    """Re-render a diagram with more room between boxes, so port labels don't
+    overlap, and with thinner lines.
 
     The kernel embeds the PlantUML source in each SVG with the minimum gap
     between boxes (ranksep 10); I widen it and render again with the PlantUML
@@ -61,7 +68,10 @@ def spaced(svg):
     if start < 0 or end < 0 or "skinparam ranksep 10" not in svg:
         return svg   # only the interconnection views are this tight
     source = html.unescape(svg[start:end + len("@enduml")])
-    source = source.replace("skinparam ranksep 10", "skinparam ranksep 60\nskinparam nodesep 220")
+    source = source.replace("skinparam ranksep 10", f"skinparam ranksep 60\nskinparam nodesep {nodesep}")
+    # Thinner lines: the kernel draws connections at 3 px and bindings ("=") at 5 px.
+    # Bindings become thin dashed lines so the two still look different.
+    source = source.replace("-[thickness=5]-", "-[dashed]-").replace("-[thickness=3]-", "-[thickness=2]-")
     result = subprocess.run(
         ["java", "-cp", PLANTUML_JAR, "net.sourceforge.plantuml.Run", "-tsvg", "-pipe"],
         input=source, capture_output=True, text=True, check=True)
@@ -84,7 +94,7 @@ def main():
                     print(f"--- {name}: no diagram\n{text}")
                     ok = False
                     continue
-                (DIAGRAMS / f"{name}.svg").write_text(spaced(svgs[0]))
+                (DIAGRAMS / f"{name}.svg").write_text(spaced(svgs[0], NODESEP.get(name, 220)))
                 print(f"--- {name}: {DIAGRAMS / name}.svg")
     finally:
         client.stop_channels()

@@ -64,7 +64,10 @@ package PhysicalArchitecture {
         port imu : ~Inertial;
         port telemetry : Downlink;
 
-        part motionController : Ros2Node {   // milestone 2: LOS/ILOS, PID, allocation
+        // Milestone 2: guidance, heading and speed control, and allocation, in
+        // one node. It reads the pose in ENU from ROS and converts it to NED on
+        // the way in, and sends thrust in newtons on the way out.
+        part motionController : Ros2Node {
             attribute :>> implementation = "Python";
         }
         part routePlanner : Ros2Node {       // milestone 3: A* on the chart grid
@@ -97,8 +100,12 @@ package PhysicalArchitecture {
     part physicalUsv : PhysicalUSV;
 
     // ---------- Allocation of logical components (level 3 -> level 4) ----------
-    // Still to decide: localisation (milestone 2), chart model (milestones 3-5),
-    // traffic picture and collision avoidance (milestone 6), mission manager.
+    // Localisation: in milestone 2 the ground-truth pose from Gazebo, through the
+    // ROS-Gazebo bridge, so guidance and control are tested on their own; state
+    // estimation from GNSS and IMU comes later. Still to decide: chart model
+    // (milestones 3-5), traffic picture and collision avoidance (milestone 6),
+    // mission manager.
+    allocate LogicalArchitecture::logicalUsv.localisation to physicalUsv.computer.rosGzBridge;
     allocate LogicalArchitecture::logicalUsv.controller to physicalUsv.computer.motionController;
     allocate LogicalArchitecture::logicalUsv.planner to physicalUsv.computer.routePlanner;
 }

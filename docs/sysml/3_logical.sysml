@@ -12,6 +12,8 @@ package LogicalArchitecture {
     item def PlannedRoute;   // planned path to the destination
     item def MotionCommand;  // desired speed and turn rate
     item def ModeCommand;    // manual, autonomous, stop
+    item def MotionSetpoint; // desired heading and speed, from guidance to control
+    item def GeneralisedForce; // surge force X and yaw moment N, from control to allocation
 
     port def Pose { out item pose : PoseEstimate; }
     port def Area { out item area : NavigableArea; }
@@ -20,6 +22,8 @@ package LogicalArchitecture {
     port def Route { out item route : PlannedRoute; }
     port def Motion { out item command : MotionCommand; }
     port def Mode { out item mode : ModeCommand; }
+    port def Setpoint { out item setpoint : MotionSetpoint; }
+    port def Force { out item force : GeneralisedForce; }
 
     // ---------- Logical components ----------
     part def Localisation {
@@ -49,18 +53,57 @@ package LogicalArchitecture {
         port planned : ~Route;
         port safe : Route;
     }
+    // The motion controller is three steps, so that only the last one knows
+    // which boat it drives (milestone 2).
+    part def Guidance {
+        doc /* Integral line-of-sight guidance: from the pose and the route, the desired
+             * course over ground; then the course to steer, allowing for the predicted
+             * tidal stream, gives the desired heading. Also sets the speed and
+             * switches legs at each waypoint. Works in NED and nautical angles. */
+        port pose : ~Pose;
+        port route : ~Route;
+        port stream : ~Stream;
+        port setpoint : Setpoint;
+    }
+    part def HeadingSpeedControl {
+        doc /* PID loops on heading and speed. They ask for a surge force and a yaw
+             * moment, with anti-windup, and zero both when the mode is not
+             * autonomous. */
+        port pose : ~Pose;
+        port setpoint : ~Setpoint;
+        port mode : ~Mode;
+        port force : Force;
+    }
+    part def ActuatorAllocation {
+        doc /* Turns the surge force and yaw moment into one command per actuator,
+             * within its limits. On saturation it keeps the yaw moment and reduces
+             * the surge force. The only step that changes with the hull. */
+        port force : ~Force;
+        port command : Motion;
+    }
+
     part def MotionController {
-        doc /* Follows the route: LOS guidance with integral action, plus a
-             * feedforward course to steer from the predicted tidal stream (the
-             * stream corrects the desired heading, not the forces); then
-             * heading and speed control, which ask for a surge force and a yaw
-             * moment; then actuator allocation, the only step that depends on
-             * the hull and its actuators. */
+        doc /* Follows the route: guidance, then heading and speed control, then
+             * actuator allocation. The tidal stream corrects the desired heading,
+             * not the forces. */
         port pose : ~Pose;
         port route : ~Route;
         port stream : ~Stream;
         port mode : ~Mode;
         port command : Motion;
+
+        part guidance : Guidance;
+        part control : HeadingSpeedControl;
+        part allocator : ActuatorAllocation;
+
+        bind pose = guidance.pose;
+        bind pose = control.pose;
+        bind route = guidance.route;
+        bind stream = guidance.stream;
+        bind mode = control.mode;
+        bind command = allocator.command;
+        connect guidance.setpoint to control.setpoint;
+        connect control.force to allocator.force;
     }
     part def MissionManager {
         doc /* Receives missions and commands from shore and decides the operating
@@ -122,5 +165,19 @@ package LogicalArchitecture {
         transition stop_manual first Manual then Stopped;
         transition stop_autonomous first Autonomous then Stopped;
         transition reset first Stopped then Idle;
+    }
+
+    // ---------- Behaviour of the guidance along a route (milestone 2) ----------
+    // A leg ends when the boat enters the acceptance circle around its end
+    // waypoint, or crosses the line through that waypoint perpendicular to the
+    // leg, so it never turns back for a waypoint it has already passed.
+    state def RouteFollowing {
+        entry; then OnLeg;
+
+        state OnLeg;       // integral LOS on the current leg; integral reset at each new leg
+        state Arrived;     // last waypoint reached: speed setpoint zero
+
+        transition next_leg first OnLeg then OnLeg;
+        transition last_waypoint first OnLeg then Arrived;
     }
 }

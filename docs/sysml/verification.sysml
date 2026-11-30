@@ -1,5 +1,5 @@
 // Verification: the simulation that stands in for the real boat, the
-// requirements on it for milestone 1, and the tests that verify them.
+// requirements of each milestone, and the tests that verify them.
 package Verification {
     private import ISQ::*;
     private import SI::*;
@@ -78,6 +78,103 @@ package Verification {
         subject sim : SimulationStack;
         objective {
             verify milestone1Requirements.visualisation;
+        }
+    }
+
+    // ---------- Milestone 2: guidance and control ----------
+    // Calm water, ground-truth pose from Gazebo (state estimation comes later).
+    // The numbers are first targets; I tune them during the milestone and keep
+    // the model and the tests in step.
+    requirement def <'R2.1'> AngleConventions {
+        doc /* All guidance and control calculations shall use NED axes and nautical
+             * angles (from north, clockwise). Poses and commands shall be converted
+             * to and from ROS's ENU only at the ROS boundary, and every angle
+             * difference shall be wrapped to [-180°, 180°). */
+        subject sim : SimulationStack;
+    }
+    requirement def <'R2.2'> TrackFollowing {
+        doc /* In calm water at 2 m/s on a straight leg of at least 300 m, once the boat
+             * has run 60 m along the leg, the cross-track error shall stay below 2 m
+             * RMS and 4 m at most. */
+        subject sim : SimulationStack;
+        attribute speed : SpeedValue = 2 [m/s];
+        attribute maxRms : LengthValue = 2 [m];
+        attribute maxError : LengthValue = 4 [m];
+    }
+    requirement def <'R2.3'> TrackConvergence {
+        doc /* Starting 30 m off a straight leg and parallel to it, the boat shall bring
+             * the cross-track error below 2 m within 150 m along the leg, without
+             * overshooting to the other side by more than 2 m. */
+        subject sim : SimulationStack;
+        attribute initialOffset : LengthValue = 30 [m];
+        attribute withinDistance : LengthValue = 150 [m];
+        attribute maxOvershoot : LengthValue = 2 [m];
+    }
+    requirement def <'R2.4'> WaypointSequencing {
+        doc /* The boat shall follow the waypoints in order. It shall switch to the next
+             * leg when it enters a 10 m acceptance circle around the waypoint or
+             * crosses the line through the waypoint perpendicular to the leg, and
+             * shall set thrust to zero at the last waypoint. */
+        subject sim : SimulationStack;
+        attribute acceptanceRadius : LengthValue = 10 [m];
+    }
+    requirement def <'R2.5'> HeadingStability {
+        doc /* On a straight leg in calm water, once settled, the heading shall stay
+             * within 3° of the desired heading. */
+        subject sim : SimulationStack;
+    }
+    requirement def <'R2.6'> SpeedHolding {
+        doc /* Once settled, speed over the ground shall stay within 0.2 m/s of the
+             * speed setpoint. */
+        subject sim : SimulationStack;
+        attribute tolerance : SpeedValue = 0.2 [m/s];
+    }
+    requirement def <'R2.7'> ThrustLimits {
+        doc /* Each thruster command shall stay between -1000 N and 2354 N. When the
+             * demand saturates, the allocation shall keep the yaw moment and reduce
+             * the surge force. */
+        subject sim : SimulationStack;
+        attribute minThrust : ForceValue = -1000 [N];
+        attribute maxThrust : ForceValue = 2354 [N];
+    }
+
+    requirement milestone2Requirements {
+        subject sim : SimulationStack;
+        requirement angles : AngleConventions;
+        requirement trackFollowing : TrackFollowing;
+        requirement convergence : TrackConvergence;
+        requirement sequencing : WaypointSequencing;
+        requirement heading : HeadingStability;
+        requirement speed : SpeedHolding;
+        requirement thrustLimits : ThrustLimits;
+    }
+
+    part milestone2 : SimulationStack;
+    satisfy milestone2Requirements by milestone2;
+
+    // Pure-Python unit tests with pytest, no ROS: frame conversion and angle
+    // wrapping, leg switching, and allocation at and beyond the thrust limits.
+    verification def GuidanceUnitTests {
+        subject sim : SimulationStack;
+        objective {
+            verify milestone2Requirements.angles;
+            verify milestone2Requirements.sequencing;
+            verify milestone2Requirements.thrustLimits;
+        }
+    }
+
+    // YAML scenarios run in the headless simulation, with metrics computed in
+    // pure Python from the logged pose and commands: a straight leg, a start
+    // 30 m off the track, and a dog-leg route.
+    verification def GuidanceScenarios {
+        subject sim : SimulationStack;
+        objective {
+            verify milestone2Requirements.trackFollowing;
+            verify milestone2Requirements.convergence;
+            verify milestone2Requirements.sequencing;
+            verify milestone2Requirements.heading;
+            verify milestone2Requirements.speed;
+            verify milestone2Requirements.thrustLimits;
         }
     }
 }
