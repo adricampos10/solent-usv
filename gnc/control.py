@@ -52,8 +52,11 @@ class GeneralisedForce:
 class HeadingSpeedController:
     """Two PID loops: heading -> yaw moment, speed -> surge force.
 
-    Zero output when not enabled (mode not autonomous, or arrived), and the
-    integrals are reset so the boat doesn't lurch when control resumes.
+    Zero output when not enabled (mode not autonomous, or arrived at the last
+    waypoint: the caller passes enabled = autonomous and not arrived), and both
+    integrals are reset so the boat doesn't lurch when control resumes. A speed
+    setpoint of zero is not arrival: with control enabled, the speed loop
+    brakes towards it.
     """
     heading_pid: Pid = field(default_factory=lambda: Pid(kp=800.0, ki=20.0, kd=1500.0,
                                                           out_min=-2500.0, out_max=2500.0))
@@ -70,11 +73,5 @@ class HeadingSpeedController:
             return GeneralisedForce(0.0, 0.0)
         heading_error = angle_diff(heading_d, heading)      # wrapped: 359° -> 1° is +2°
         n = self.heading_pid.update(heading_error, dt, error_rate=-yaw_rate)
-        if speed_d == 0.0:
-            # Arrived: thrusters idle, no braking astern. The speed integral is
-            # reset rather than left to wind down while the boat coasts to a
-            # stop, so the next route starts from a clean state.
-            self.speed_pid.reset()
-            return GeneralisedForce(0.0, n)
         x = self.speed_pid.update(speed_d - speed, dt)
         return GeneralisedForce(x, n)

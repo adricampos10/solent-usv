@@ -175,7 +175,7 @@ package LogicalArchitecture {
         entry; then OnLeg;
 
         state OnLeg;       // integral LOS on the current leg; integral reset at each new leg
-        state Arrived;     // last waypoint reached: speed setpoint zero
+        state Arrived;     // last waypoint reached: controller disabled, thrust zero
 
         transition next_leg first OnLeg then OnLeg;
         transition last_waypoint first OnLeg then Arrived;

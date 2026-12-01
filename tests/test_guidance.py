@@ -21,23 +21,23 @@ def test_track_position_eastbound_leg():
 def test_los_angle_is_arctan_e_over_delta():
     # README worked example: 10 m to starboard, Δ = 40 m -> 14.0° back towards the line
     los = IntegralLos(delta=40)
-    chi_d = los.course(track_position((0, 0), (0, 100), (-10, 0)), dt=0.1)
+    chi_d = los.course(track_position((0, 0), (0, 100), (-10, 0)), dt=0.1, speed=2.0)
     assert math.degrees(chi_d) == pytest.approx(90 - 14.04, abs=0.01)
 
 
 def test_los_never_turns_back():
     los = IntegralLos(delta=40)
     for off in (100, 1_000, 100_000):
-        chi_d = los.course(track_position((0, 0), (0, 100), (-off, 0)), dt=0.0)
+        chi_d = los.course(track_position((0, 0), (0, 100), (-off, 0)), dt=0.0, speed=2.0)
         assert 0 < math.degrees(chi_d) < 90 + 1e-9  # always ahead, never past 90°
 
 
 def test_ilos_integral_grows_with_a_steady_offset_and_resets():
     los = IntegralLos(delta=40, kappa=1.0)
     track = track_position((0, 0), (0, 100), (-5, 0))
-    first = los.course(track, dt=1.0)
+    first = los.course(track, dt=1.0, speed=2.0)
     for _ in range(200):
-        later = los.course(track, dt=1.0)
+        later = los.course(track, dt=1.0, speed=2.0)
     assert los.y_int > 0
     assert later < first          # it turns further towards the track as it learns
     los.reset()
@@ -46,9 +46,20 @@ def test_ilos_integral_grows_with_a_steady_offset_and_resets():
 
 def test_ilos_integral_rate_is_small_far_from_the_track():
     near, far = IntegralLos(delta=40, kappa=1.0), IntegralLos(delta=40, kappa=1.0)
-    near.course(track_position((0, 0), (0, 100), (-5, 0)), dt=1.0)
-    far.course(track_position((0, 0), (0, 100), (-500, 0)), dt=1.0)
+    near.course(track_position((0, 0), (0, 100), (-5, 0)), dt=1.0, speed=2.0)
+    far.course(track_position((0, 0), (0, 100), (-500, 0)), dt=1.0, speed=2.0)
     assert far.y_int < near.y_int  # Børhaug's rate shrinks with distance: built-in anti-windup
+
+
+def test_ilos_integral_is_in_metres():
+    # Rate U·Δ·e / (Δ² + e²): with y_int = 0, Δ = 40, e = 5 and U = 2 m/s, one
+    # second adds 2·40·5 / (1600 + 25) = 0.246 m, and twice the speed twice that.
+    slow, fast = IntegralLos(delta=40, kappa=1.0), IntegralLos(delta=40, kappa=1.0)
+    track = track_position((0, 0), (0, 100), (-5, 0))
+    slow.course(track, dt=1.0, speed=2.0)
+    fast.course(track, dt=1.0, speed=4.0)
+    assert slow.y_int == pytest.approx(400 / 1625)
+    assert fast.y_int == pytest.approx(2 * slow.y_int)
 
 
 def test_course_to_steer_readme_example():

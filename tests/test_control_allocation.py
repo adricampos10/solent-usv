@@ -4,6 +4,7 @@ import pytest
 
 from gnc.allocation import HALF_BEAM, MAX_THRUST, MIN_THRUST, allocate
 from gnc.control import HeadingSpeedController, Pid
+from gnc.guidance import RouteFollower
 
 d = math.radians
 
@@ -58,20 +59,29 @@ def test_speed_loop_and_disabled_output():
     off = c.update(0, 0, 1.0, d(90), 2.0, 0.1, enabled=False)
     assert (off.surge, off.yaw) == (0.0, 0.0)
     assert c.speed_pid.integral == 0.0 and c.heading_pid.integral == 0.0
-    assert c.update(0, 0, 1.0, 0, 0.0, 0.1).surge == 0.0  # arrived: speed setpoint 0
 
 
-def test_speed_integral_does_not_wind_while_stopping():
+def test_zero_speed_setpoint_is_not_arrival():
+    # With control enabled, a speed setpoint of 0 brakes; only enabled=False idles
     c = HeadingSpeedController()
-    for _ in range(100):
-        c.update(0, 0, 2.0, 0, 2.0, 0.1)          # cruising on speed
-    for _ in range(300):
-        f = c.update(0, 0, 1.5, 0, 0.0, 0.1)      # arrived, coasting to a stop
-        assert f.surge == 0.0
-    assert c.speed_pid.integral == 0.0            # nothing stored for the next route
-    restart = HeadingSpeedController()
-    assert c.update(0, 0, 0.0, 0, 2.0, 0.1).surge == pytest.approx(
-        restart.update(0, 0, 0.0, 0, 2.0, 0.1).surge)   # new route starts like a fresh one
+    assert c.update(0, 0, 1.0, 0, 0.0, 0.1).surge < 0
+
+
+def test_arrival_stops_both_thrusters():
+    # R2.4: at the last waypoint thrust is zero, even if the boat is off the
+    # final heading, and nothing is left in the integrals for the next route.
+    route = RouteFollower(waypoints=[(0, 0), (0, 200)], speed=2.0, delta=20)
+    c = HeadingSpeedController()
+    for e in range(0, 190, 10):                      # cruising along the leg
+        g = route.update((0, e), 0.1)
+        c.update(d(90), 0.0, 1.8, g.heading, g.speed, 0.1, enabled=not g.arrived)
+    for _ in range(3):
+        g = route.update((0, 199), 0.1)              # arrived, heading 060° off the final 090°
+        assert g.arrived
+        f = c.update(d(60), 0.0, 1.5, g.heading, g.speed, 0.1, enabled=not g.arrived)
+        cmd = allocate(f.surge, f.yaw)
+        assert (cmd.left, cmd.right) == (0.0, 0.0)
+    assert c.speed_pid.integral == 0.0 and c.heading_pid.integral == 0.0
 
 
 # ---------- Allocation (R2.7) ----------

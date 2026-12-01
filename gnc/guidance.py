@@ -41,28 +41,33 @@ def track_position(a: tuple[float, float], b: tuple[float, float],
 
 @dataclass
 class IntegralLos:
-    """Integral line-of-sight guidance (Børhaug, Pavlov and Pettersen, 2008).
+    """Integral line-of-sight guidance (Børhaug, Pavlov and Pettersen, 2008), in
+    the form of Caharija et al. (2016) that scales the integral rate by the
+    speed U:
 
         chi_d = chi_p - atan((e + kappa * y_int) / delta)
-        dy_int/dt = delta * e / (delta^2 + (e + kappa * y_int)^2)
+        dy_int/dt = U * delta * e / (delta^2 + (e + kappa * y_int)^2)
 
-    The integral grows slowly when the boat is far from the track, so it winds
-    up much less after a big error than a plain integral of e would. With
-    kappa = 0 it is plain LOS.
+    With U in the rate, y_int is in metres and kappa has no units, so a gain
+    tuned at one speed still means the same at another. The integral grows
+    slowly when the boat is far from the track, so it winds up much less after
+    a big error than a plain integral of e would. With kappa = 0 it is plain LOS.
     """
     delta: float          # look-ahead distance, m
-    kappa: float = 0.0    # integral gain
+    kappa: float = 0.0    # integral gain, dimensionless
     y_int: float = 0.0    # integral state, m
 
     def reset(self) -> None:
         self.y_int = 0.0
 
-    def course(self, track: TrackPosition, dt: float) -> float:
-        """Desired course over ground for this step, and integrate."""
+    def course(self, track: TrackPosition, dt: float, speed: float) -> float:
+        """Desired course over ground for this step, and integrate.
+
+        speed is the boat's speed U in m/s; it only scales the integral rate."""
         e = track.cross
         e_eff = e + self.kappa * self.y_int
         chi_d = track.angle - math.atan(e_eff / self.delta)
-        self.y_int += dt * self.delta * e / (self.delta ** 2 + e_eff ** 2)
+        self.y_int += dt * speed * self.delta * e / (self.delta ** 2 + e_eff ** 2)
         return wrap_2pi(chi_d)
 
 
@@ -99,7 +104,8 @@ class GuidanceOutput:
     speed: float            # desired speed, m/s
     leg: int                # index of the current leg (from waypoint leg to leg + 1)
     track: TrackPosition    # where the boat is on that leg
-    arrived: bool           # True once the last waypoint is reached (speed 0)
+    arrived: bool           # True once the last waypoint is reached: the caller
+                            # then disables the controller, so thrust is zero
     feasible: bool          # False if the current is too strong for this course
 
 
@@ -110,8 +116,8 @@ class RouteFollower:
     A leg ends when the boat enters the acceptance circle around its end
     waypoint, or passes the line through that waypoint perpendicular to the
     leg, so it never turns back for a waypoint it has already passed. The ILOS
-    integral is reset at each new leg. After the last waypoint the speed
-    setpoint is zero (R2.4).
+    integral is reset at each new leg. After the last waypoint `arrived`
+    is True and the caller disables the controller, so thrust is zero (R2.4).
     """
     waypoints: list[tuple[float, float]]
     speed: float                      # cruise speed setpoint, m/s
@@ -145,8 +151,8 @@ class RouteFollower:
                 track = track_position(a, b, p)
             else:
                 self.arrived = True
-        chi_d = self.los.course(track, 0.0 if self.arrived else dt)
         u = self.speed if speed_through_water is None else speed_through_water
+        chi_d = self.los.course(track, 0.0 if self.arrived else dt, u)
         cts = course_to_steer(chi_d, current_north, current_east, u)
         return GuidanceOutput(
             heading=cts.heading, course=chi_d,

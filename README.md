@@ -85,7 +85,7 @@ Two steps. Line-of-sight guidance decides the **course over ground** the boat sh
 ```math
 \chi_d \;=\; \chi_p \;-\; \arctan\!\left(\frac{e + \kappa\, y_{int}}{\Delta}\right),
 \qquad
-\dot y_{int} \;=\; \frac{\Delta\, e}{\Delta^2 + (e + \kappa\, y_{int})^2}
+\dot y_{int} \;=\; \frac{U\,\Delta\, e}{\Delta^2 + (e + \kappa\, y_{int})^2}
 ```
 ```math
 \psi_d \;=\; \chi_d \;-\; \arcsin\!\left(\frac{v_\perp}{U}\right)
@@ -98,7 +98,7 @@ Two steps. Line-of-sight guidance decides the **course over ground** the boat sh
 | ψ<sub>d</sub> | Desired heading, what the heading controller steers to |
 | e | Cross-track error: distance from the track, positive to starboard |
 | Δ | Look-ahead distance along the track |
-| y<sub>int</sub>, κ | Integral state and its gain |
+| y<sub>int</sub>, κ | Integral state (m) and its gain (dimensionless) |
 | v<sub>⊥</sub> | Component of the predicted current across the desired course χ<sub>d</sub>, positive when it pushes the boat to starboard |
 | U | Boat speed through the water |
 
@@ -114,7 +114,7 @@ Two steps. Line-of-sight guidance decides the **course over ground** the boat sh
 
 ![arctan: the boat aims at a point on the track 40 m ahead; the further off the track, the bigger the turn θ, but never 90°, while a linear rule ends up turning the boat back](docs/img/guidance_arctan.svg)
 
-**3. Integral LOS (ILOS).** Suppose the current forecast is 4° short. Plain LOS then settles off the track, at the distance where its correction makes up those 4°, and stays there. The integral state y<sub>int</sub> keeps growing while that offset lasts, until it covers the missing angle and the error goes back to zero. It mops up any steady error: a wrong tidal forecast, leeway from the wind, model errors. I use the integral LOS of Børhaug, Pavlov and Pettersen (2008), the one in Fossen's *Handbook of Marine Craft Hydrodynamics and Motion Control*. Its integral grows at the rate Δe / (Δ² + (e + κ y<sub>int</sub>)²), which gets small when the boat is far from the track. So it winds up much less after a large error, such as a turn at a waypoint or a collision-avoidance manoeuvre, than a plain ∫e dt would. I still reset it on each new leg.
+**3. Integral LOS (ILOS).** Suppose the current forecast is 4° short. Plain LOS then settles off the track, at the distance where its correction makes up those 4°, and stays there. The integral state y<sub>int</sub> keeps growing while that offset lasts, until it covers the missing angle and the error goes back to zero. It mops up any steady error: a wrong tidal forecast, leeway from the wind, model errors. I use the integral LOS of Børhaug, Pavlov and Pettersen (2008), the one in Fossen's *Handbook of Marine Craft Hydrodynamics and Motion Control*, in the form of Caharija et al. (2016) that scales the rate by the speed U, so y<sub>int</sub> is in metres and a gain κ tuned at one speed works at another. Its integral grows at the rate UΔe / (Δ² + (e + κ y<sub>int</sub>)²), which gets small when the boat is far from the track. So it winds up much less after a large error, such as a turn at a waypoint or a collision-avoidance manoeuvre, than a plain ∫e dt would. I still reset it on each new leg.
 
 **4. Feedforward: the course to steer.** It corrects for the current *before* any error appears, using the predicted tidal stream. To make good the desired course χ<sub>d</sub>, the sideways part of the boat's velocity through the water has to cancel the current across that course. Pointing an angle β into the current gives a sideways velocity of U·sin β, so:
 ```math
