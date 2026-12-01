@@ -70,7 +70,11 @@ class HeadingSpeedController:
             return GeneralisedForce(0.0, 0.0)
         heading_error = angle_diff(heading_d, heading)      # wrapped: 359° -> 1° is +2°
         n = self.heading_pid.update(heading_error, dt, error_rate=-yaw_rate)
-        x = self.speed_pid.update(speed_d - speed, dt)
         if speed_d == 0.0:
-            x = 0.0
+            # Arrived: thrusters idle, no braking astern. The speed integral is
+            # reset rather than left to wind down while the boat coasts to a
+            # stop, so the next route starts from a clean state.
+            self.speed_pid.reset()
+            return GeneralisedForce(0.0, n)
+        x = self.speed_pid.update(speed_d - speed, dt)
         return GeneralisedForce(x, n)

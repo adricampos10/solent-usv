@@ -61,6 +61,19 @@ def test_speed_loop_and_disabled_output():
     assert c.update(0, 0, 1.0, 0, 0.0, 0.1).surge == 0.0  # arrived: speed setpoint 0
 
 
+def test_speed_integral_does_not_wind_while_stopping():
+    c = HeadingSpeedController()
+    for _ in range(100):
+        c.update(0, 0, 2.0, 0, 2.0, 0.1)          # cruising on speed
+    for _ in range(300):
+        f = c.update(0, 0, 1.5, 0, 0.0, 0.1)      # arrived, coasting to a stop
+        assert f.surge == 0.0
+    assert c.speed_pid.integral == 0.0            # nothing stored for the next route
+    restart = HeadingSpeedController()
+    assert c.update(0, 0, 0.0, 0, 2.0, 0.1).surge == pytest.approx(
+        restart.update(0, 0, 0.0, 0, 2.0, 0.1).surge)   # new route starts like a fresh one
+
+
 # ---------- Allocation (R2.7) ----------
 
 def test_allocation_without_saturation():
