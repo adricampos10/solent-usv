@@ -1,0 +1,150 @@
+# CI: on every push to main (and on pull requests, once I work on branches),
+# run the unit tests, the milestone 1 smoke test, and every scenario in
+# scenarios/ in its own headless VRX simulation (one parallel job per file),
+# then publish a summary table of the requirement checks.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run the unit tests
+        run: pytest -v
+
+  list-scenarios:
+    runs-on: ubuntu-24.04
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: List the scenario files
+        id: list
+        run: echo "names=$(ls scenarios/*.yaml | xargs -n1 basename | sed 's/\.yaml$//' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  # Builds the simulation image once (ROS 2 Jazzy, Gazebo Harmonic and VRX
+  # built from source) and keeps its layers in GitHub Actions' cache, so the
+  # simulation jobs load it instead of building it again. The layers are only
+  # rebuilt when docker/vrx/Dockerfile changes.
+  build-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the Docker image into the cache
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/vrx
+          cache-from: type=gha,scope=solent-usv-vrx
+          cache-to: type=gha,mode=max,scope=solent-usv-vrx
+
+  smoke-test:
+    name: smoke test (milestone 1)
+    needs: [unit-tests, build-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Load the Docker image from the cache
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/vrx
+          tags: solent-usv-vrx
+          load: true
+          cache-from: type=gha,scope=solent-usv-vrx
+
+      - name: Run the smoke test
+        run: scripts/run_smoke_test.sh
+
+  scenario:
+    name: scenario (${{ matrix.scenario }})
+    needs: [unit-tests, list-scenarios, build-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(needs.list-scenarios.outputs.names) }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Load the Docker image from the cache
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/vrx
+          tags: solent-usv-vrx
+          load: true
+          cache-from: type=gha,scope=solent-usv-vrx
+
+      - name: Run the scenario
+        run: scripts/run_scenario.sh scenarios/${{ matrix.scenario }}.yaml
+
+      - name: Upload the result and the samples
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ matrix.scenario }}
+          path: |
+            results/${{ matrix.scenario }}.json
+            results/${{ matrix.scenario }}.csv
+          if-no-files-found: warn
+
+  # Always runs: writes the table and fails if the unit tests, the smoke test
+  # or any scenario failed, so a single check gates the result.
+  report:
+    needs: [unit-tests, smoke-test, scenario]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Download the results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: result-*
+          merge-multiple: true
+          path: results
+
+      - name: Write the summary table
+        run: python3 scripts/report.py results/*.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail if the unit tests, the smoke test or any scenario failed
+        if: >-
+          needs.unit-tests.result != 'success' || needs.smoke-test.result != 'success' ||
+          needs.scenario.result != 'success'
+        run: |
+          echo "unit-tests: ${{ needs.unit-tests.result }}, smoke-test: ${{ needs.smoke-test.result }}, scenarios: ${{ needs.scenario.result }}"
+          exit 1

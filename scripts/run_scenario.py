@@ -3,8 +3,9 @@
 It runs inside the container while the simulation is up (see
 scripts/run_scenario.sh). It starts the motion controller with the scenario's
 route, records every control step, stops once the boat has arrived and come
-to rest (or at the timeout), writes the samples to results/<name>.csv, and
-prints PASS/FAIL per requirement. It exits with status 1 if any check fails.
+to rest (or at the timeout), writes the samples to results/<name>.csv, prints
+PASS/FAIL per requirement and writes them to results/<name>.json. It exits
+with status 1 if any check fails.
 
     python3 scripts/run_scenario.py scenarios/straight_leg.yaml [-p name:=value ...]
     python3 scripts/run_scenario.py --spawn-args scenarios/straight_leg.yaml
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import csv
 import dataclasses
+import json
 import math
 import os
 import sys
@@ -125,7 +127,13 @@ def main() -> int:
                for req, kw in scenario["checks"].items()}
     for req, (ok, detail) in results.items():
         print(f"{req}: {'PASS' if ok else 'FAIL'} ({detail})")
-    return 0 if all(ok for ok, _ in results.values()) else 1
+    passed = all(ok for ok, _ in results.values())
+    with open(os.path.join(REPO, "results", f"{scenario['name']}.json"), "w") as f:
+        json.dump({"name": scenario["name"], "description": scenario.get("description", ""),
+                   "passed": passed, "simulated_s": round(samples[-1].t - samples[0].t, 1),
+                   "checks": [{"requirement": r, "passed": ok, "detail": d}
+                              for r, (ok, d) in results.items()]}, f, indent=2)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
