@@ -1,5 +1,7 @@
 # solent-usv
 
+[![CI](https://github.com/adricampos10/solent-usv/actions/workflows/ci.yml/badge.svg)](https://github.com/adricampos10/solent-usv/actions/workflows/ci.yml)
+
 I'm building a simulated **autonomous surface vessel (USV)** that plans and follows routes across the **Solent** (Portsmouth, Southampton and the Isle of Wight). It runs on **ROS 2 Jazzy** in the **VRX** (Virtual RobotX) simulator on **Gazebo Harmonic**. I write the whole guidance, navigation and control (GNC) stack myself, and every route plan uses real open data: depth, tide height and buoyage.
 
 > Work in progress.
@@ -28,7 +30,7 @@ I write everything in Python first. Once the whole demo works, I may port the gu
 
 ## Roadmap
 1. **VRX in Docker** *(done, see [Milestone 1](#milestone-1-vrx-in-docker))*. The VRX `jazzy` branch (ROS 2 Jazzy + Gazebo Harmonic) runs headless in Docker on my Mac, with a WAM-V that I can drive and watch in Lichtblick through `foxglove_bridge`.
-2. **Guidance and control** *(closed loop working, see [Milestone 2](#milestone-2-guidance-and-control); CI next)*. LOS guidance between waypoints, with all angles in NED internally and a unit-tested conversion to and from ROS's ENU, and heading and speed PID loops that ask for a surge force and a yaw moment, in Python and unit-tested with pytest. A separate actuator allocation layer turns that force and moment into left and right thrust, within each thruster's limits (in VRX, about 2350 N ahead but only 1000 N astern); it is the only part that knows which boat it drives. The boat follows a straight track and a dog-leg in calm water, and I record the runs to show it joins the track the way the LOS geometry below predicts. The first scenarios and the CI start here.
+2. **Guidance and control** *(closed loop and CI working, see [Milestone 2](#milestone-2-guidance-and-control))*. LOS guidance between waypoints, with all angles in NED internally and a unit-tested conversion to and from ROS's ENU, and heading and speed PID loops that ask for a surge force and a yaw moment, in Python and unit-tested with pytest. A separate actuator allocation layer turns that force and moment into left and right thrust, within each thruster's limits (in VRX, about 2350 N ahead but only 1000 N astern); it is the only part that knows which boat it drives. The boat follows a straight track and a dog-leg in calm water, and I record the runs to show it joins the track the way the LOS geometry below predicts. The first scenarios and the CI start here.
 3. **Chart and A\* planner.** I download an EMODnet DTM tile for the Solent and turn it into a cost grid where depth < draft + margin is forbidden. My own A\* plans a route across it, for example from Portsmouth to Cowes without touching the shallows.
 4. **Tides.** I add the predicted tide height to the charted depth (both referenced to chart datum, roughly LAT), so the grid changes with time. A scenario checks that the same route passes at high water and fails at low water.
 5. **Tidal currents.** VRX simulates wind and waves but not current, and in the Solent the tidal stream often matters more than the wind. I generate my own current field, with strength and direction following the tide (flood, ebb, springs and neaps), and a Python node applies it to the boat through Gazebo's wrench topic. Gazebo's water doesn't move, so the node applies the drag the hull would feel from its speed relative to the moving water, not a fixed push. The compensation goes in the guidance, not in the forces: a uniform current doesn't push the boat, it carries it, so what has to change is the heading. Then I compare three ways of crossing the same current:
@@ -221,7 +223,9 @@ The 30 m offset start shows the LOS geometry at work. If the boat could turn ins
 
 ![The dog-leg route and the WAM-V's path over the ground, switching legs inside the 10 m acceptance circle](docs/img/milestone2_dog_leg.svg)
 
-Still to do in this milestone: run the scenarios in GitHub Actions CI, one job per scenario, and record the runs in Lichtblick.
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs all of this on every push: the unit tests, the milestone 1 smoke test, and every file in `scenarios/` in its own headless simulation, one parallel job each, with a summary table of the requirement checks. The simulation image is built once and kept in the Actions cache. On GitHub's runners the results match my Mac's to within a few centimetres.
+
+Still to do in this milestone: record the runs in Lichtblick.
 
 ## System design (SysML v2, Arcadia levels)
 Before I implement each milestone, I model it in **SysML v2 textual notation**, in [`docs/sysml/`](docs/sysml). I organise the model following the four levels of the Arcadia method, one file per level, linked by allocations, so every part of the design traces back to a need in the Solent:
