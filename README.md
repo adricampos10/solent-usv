@@ -146,6 +146,17 @@ Two steps. Line-of-sight guidance decides the **course over ground** the boat sh
 
 **2. Line-of-sight (LOS) guidance.** It brings the boat back onto the track. The boat aims at a point a distance Δ ahead on the track. The angle θ between straight ahead along the track and the line to that point is the correction: the two legs of the triangle are Δ and e, so θ = atan(e/Δ) towards the line, and the desired course is χ<sub>d</sub> = χ<sub>p</sub> − θ. At e = 10 m and Δ = 40 m that is 14°, and it fades smoothly to zero as the boat reaches the line. Why arctan and not a simple linear rule, turning in proportion to the distance off the track? Near the track they agree: for small angles atan(e/Δ) ≈ e/Δ, which with Δ = 40 m is about 1.4° per metre. But a linear rule keeps growing: at 1.4° per metre it passes 90° at 64 m off the track and turns the boat back the way it came. arctan can't: the aim point is always ahead, so θ stays below 90° however far off the boat is. Δ is the main tuning knob: short converges fast but can oscillate, long is smooth but slow. A usual starting point is 2 to 5 boat lengths, 10 to 25 m for the WAM-V; the example and the diagrams use Δ = 40 m only so the triangles are easy to read.
 
+How Δ shapes the approach, for a boat 30 m off the track:
+
+| Δ | Cut-in angle atan(30/Δ) | Behaviour |
+|---|---|---|
+| 10 m | 72° | Almost square to the track: very aggressive |
+| 15 m | 63° | Aggressive: arrives fast, but in the simulation it overshot by 1.3 m |
+| 20 m | 56° | What I use for the WAM-V: overshoot about 0.5 m |
+| 40 m | 37° | Gentle, but slow to arrive |
+
+If the boat could turn instantly, the error would fall to about a third every Δ metres run along the track (see [Milestone 2](#milestone-2-guidance-and-control)).
+
 ![arctan: the boat aims at a point on the track 40 m ahead; the further off the track, the bigger the turn θ, but never 90°, while a linear rule ends up turning the boat back](docs/img/guidance_arctan.svg)
 
 **3. Integral LOS (ILOS).** Suppose the current forecast is 4° short. Plain LOS then settles off the track, at the distance where its correction makes up those 4°, and stays there. The integral state y<sub>int</sub> keeps growing while that offset lasts, until it covers the missing angle and the error goes back to zero. It mops up any steady error: a wrong tidal forecast, leeway from the wind, model errors. I use the integral LOS of Børhaug, Pavlov and Pettersen (2008), the one in Fossen's *Handbook of Marine Craft Hydrodynamics and Motion Control*, in the form of Caharija et al. (2016) that scales the rate by the speed U, so y<sub>int</sub> is in metres and a gain κ tuned at one speed works at another. Its integral grows at the rate UΔe / (Δ² + (e + κ y<sub>int</sub>)²), which gets small when the boat is far from the track. So it winds up much less after a large error, such as a turn at a waypoint or a collision-avoidance manoeuvre, than a plain ∫e dt would. I still reset it on each new leg.
