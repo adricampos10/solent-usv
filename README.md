@@ -7,6 +7,15 @@ I'm building a simulated **autonomous surface vessel (USV)** that plans and foll
 > [!WARNING]
 > **Not for navigation.** This is a simulation and portfolio project. The bathymetry, seamarks and tide data it uses are coarse, incomplete and possibly out of date, and I process them in simplified ways. Never use anything in this repository to plan or navigate a real vessel. Use official charts (UKHO/ADMIRALTY), Notices to Mariners and proper passage planning.
 
+## Contents
+- [What I'm building](#what-im-building)
+- [Roadmap](#roadmap)
+- [Milestone 1: VRX in Docker](#milestone-1-vrx-in-docker)
+- [The physics behind the navigation](#the-physics-behind-the-navigation): heading and course, the guidance law, a worked example, each term on its own, actuator allocation
+- [Milestone 2: guidance and control](#milestone-2-guidance-and-control): the motion controller, scenarios and results
+- [System design (SysML v2, Arcadia levels)](#system-design-sysml-v2-arcadia-levels)
+- [Data sources](#data-sources)
+
 ## What I'm building
 - A WAM-V from VRX in a georeferenced Solent world.
 - My own GNC stack, with no Nav2 and no third-party autopilot, because I want to understand every layer from the inside: an A\* route planner on the chart, line-of-sight (LOS) guidance, heading and speed PID loops, and actuator allocation for the two thrusters. I already used Nav2 in my [warehouse-nav2](https://github.com/adricampos10/warehouse-nav2) project; a boat is a different problem, with large inertia, no brakes, and drift from wind and tidal current.
