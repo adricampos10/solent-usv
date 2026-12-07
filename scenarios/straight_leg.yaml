@@ -1,0 +1,16 @@
+# R2.2, R2.5, R2.6: hold a straight 350 m leg northwards at 2 m/s in calm water.
+name: straight_leg
+description: Straight leg north at 2 m/s, starting on the track and pointing along it.
+spawn: {north: 0.0, east: 0.0, heading_deg: 0.0}
+route:
+  speed: 2.0
+  waypoints:            # metres north and east of the world origin
+    - {north: 0.0, east: 0.0}
+    - {north: 350.0, east: 0.0}
+timeout_s: 300
+checks:
+  R2.2: {leg: 0}
+  R2.4: {n_legs: 1}
+  R2.5: {leg: 0}
+  R2.6: {leg: 0}
+  R2.7: {}

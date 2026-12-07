@@ -19,7 +19,7 @@ I write everything in Python first. Once the whole demo works, I may port the gu
 
 ## Roadmap
 1. **VRX in Docker** *(done, see [Milestone 1](#milestone-1-vrx-in-docker))*. The VRX `jazzy` branch (ROS 2 Jazzy + Gazebo Harmonic) runs headless in Docker on my Mac, with a WAM-V that I can drive and watch in Lichtblick through `foxglove_bridge`.
-2. **Guidance and control.** LOS guidance between waypoints, with all angles in NED internally and a unit-tested conversion to and from ROS's ENU, and heading and speed PID loops that ask for a surge force and a yaw moment, in Python and unit-tested with pytest. A separate actuator allocation layer turns that force and moment into left and right thrust, within each thruster's limits (in VRX, about 2350 N ahead but only 1000 N astern); it is the only part that knows which boat it drives. The boat follows a straight track and a dog-leg in calm water, and I record the runs to show it joins the track the way the LOS geometry below predicts. The first scenarios and the CI start here.
+2. **Guidance and control** *(closed loop working, see [Milestone 2](#milestone-2-guidance-and-control); CI next)*. LOS guidance between waypoints, with all angles in NED internally and a unit-tested conversion to and from ROS's ENU, and heading and speed PID loops that ask for a surge force and a yaw moment, in Python and unit-tested with pytest. A separate actuator allocation layer turns that force and moment into left and right thrust, within each thruster's limits (in VRX, about 2350 N ahead but only 1000 N astern); it is the only part that knows which boat it drives. The boat follows a straight track and a dog-leg in calm water, and I record the runs to show it joins the track the way the LOS geometry below predicts. The first scenarios and the CI start here.
 3. **Chart and A\* planner.** I download an EMODnet DTM tile for the Solent and turn it into a cost grid where depth < draft + margin is forbidden. My own A\* plans a route across it, for example from Portsmouth to Cowes without touching the shallows.
 4. **Tides.** I add the predicted tide height to the charted depth (both referenced to chart datum, roughly LAT), so the grid changes with time. A scenario checks that the same route passes at high water and fails at low water.
 5. **Tidal currents.** VRX simulates wind and waves but not current, and in the Solent the tidal stream often matters more than the wind. I generate my own current field, with strength and direction following the tide (flood, ebb, springs and neaps), and a Python node applies it to the boat through Gazebo's wrench topic. Gazebo's water doesn't move, so the node applies the drag the hull would feel from its speed relative to the moving water, not a fixed push. The compensation goes in the guidance, not in the forces: a uniform current doesn't push the boat, it carries it, so what has to change is the heading. Then I compare three ways of crossing the same current:
@@ -68,6 +68,40 @@ scripts/run_viewer.sh         # terminal 2
 The 3D view draws the WAM-V from its URDF on `/wamv/robot_description`; `foxglove_bridge` serves the hull meshes to the browser from their `package://` paths.
 
 ![The WAM-V in Lichtblick: 3D view, its GNSS position on a map of Spithead, thrust and yaw rate](docs/img/milestone1_lichtblick.jpg)
+
+## Milestone 2: guidance and control
+The motion controller ([`nodes/motion_controller.py`](nodes/motion_controller.py)) is a ROS 2 node that only converts messages and calls into my pure-Python [`gnc`](gnc/) package. Every 0.1 s of simulated time it:
+1. reads the pose that VRX publishes on `/wamv/pose` (ENU) and turns it into NED position and nautical heading, with speed and course over the ground from the change in position over the last second ([`gnc/state.py`](gnc/state.py)). In this milestone the pose is the simulator's ground truth, so I test guidance and control on their own; estimating it from GNSS and IMU comes later;
+2. takes the yaw rate from the IMU;
+3. runs the guidance (LOS along the route), the heading and speed PIDs, and the actuator allocation;
+4. sends thrust in newtons to the two thrusters, and publishes the cross-track error, heading, desired heading and speed on `/gnc/*` for plotting.
+
+Each scenario is a YAML file in [`scenarios/`](scenarios/) with the spawn pose, the route and the requirements it checks. [`scripts/run_scenario.sh`](scripts/run_scenario.sh) starts the simulation headless with the boat at the spawn pose, runs the controller until the boat has stopped at the last waypoint, logs every control step to `results/<name>.csv`, and checks each requirement with pure-Python metrics ([`scripts/route_metrics.py`](scripts/route_metrics.py), unit-tested with pytest). It exits with status 1 if a check fails.
+```bash
+scripts/run_scenario.sh scenarios/offset_start.yaml
+VIZ=true scripts/run_scenario.sh scenarios/dog_leg.yaml    # and scripts/run_viewer.sh to watch it
+scripts/run_scenario.sh scenarios/straight_leg.yaml -p delta:=15.0   # override a controller parameter
+```
+
+Results at 2 m/s in calm water, with a look-ahead Δ = 20 m and the PID gains in the node. Repeated runs differ by up to a couple of tenths of a metre, because the controller's timing against the simulation is not deterministic:
+
+| Scenario | Requirement | Result |
+|---|---|---|
+| Straight leg, 350 m | R2.2 track: RMS < 2 m, max < 4 m | Pass: RMS 0.05 m, max 0.09 m |
+| | R2.5 heading within ±3° | Pass: max 0.58° |
+| | R2.6 speed within ±0.2 m/s | Pass: max 0.04 m/s, mean 2.00 m/s |
+| Start 30 m off the track | R2.3 within 2 m by 150 m, overshoot ≤ 2 m | Pass: within 2 m after 37 m, overshoot 0.49 m |
+| Dog-leg, 250 m + 250 m | R2.2 on the second leg, after the turn | Pass: RMS 0.66 m, max 1.61 m |
+| All three | R2.4 legs in order, zero thrust at the end | Pass |
+| | R2.7 thrust within −1000 to 2354 N | Pass: −29 to 986 N |
+
+The 30 m offset start shows the LOS geometry at work. If the boat could turn instantly, its course would always be χ<sub>p</sub> − atan(e/Δ). Moving at speed U, its distance off the track would change at −U·sin(atan(e/Δ)) while it ran along the track at U·cos(atan(e/Δ)), so de/ds = −e/Δ: the error falls exponentially with the distance run, e(s) = e<sub>0</sub>·exp(−s/Δ), falling to about a third every Δ metres. The real boat first has to turn, so it starts slower; then its heading lags behind the desired heading as that swings back towards the track, so it holds a steeper intercept for a little longer, closes faster than the ideal curve and overshoots by about half a metre. With Δ = 15 m it closed faster still and overshot by 1.3 m, too close to the 2 m limit, which is why I chose 20 m.
+
+![Distance off the track against distance run along it, from 30 m off: the WAM-V in VRX next to the ideal LOS curve](docs/img/milestone2_offset_start.svg)
+
+![The dog-leg route and the WAM-V's path over the ground, switching legs inside the 10 m acceptance circle](docs/img/milestone2_dog_leg.svg)
+
+Still to do in this milestone: run the scenarios in GitHub Actions CI, one job per scenario, and record the runs in Lichtblick.
 
 ## The physics behind the navigation
 How the boat will hold a track across a tidal stream, which is what milestones 2 and 5 implement. It is the same reasoning as working out a course to steer on a chart, written as a guidance law.

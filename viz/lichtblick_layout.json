@@ -160,6 +160,40 @@
       "topicColors": {
         "/wamv/sensors/gps/gps/fix": "#1D9E75"
       }
+    },
+    "Plot!heading": {
+      "title": "Heading (\u00b0, nautical)",
+      "paths": [
+        {
+          "value": "/gnc/heading.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "heading"
+        },
+        {
+          "value": "/gnc/heading_desired.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "desired heading"
+        }
+      ],
+      "showLegend": true,
+      "followingViewWidth": 60,
+      "isSynced": true
+    },
+    "Plot!xte": {
+      "title": "Cross-track error (m, + to starboard)",
+      "paths": [
+        {
+          "value": "/gnc/cross_track_error.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "cross-track error"
+        }
+      ],
+      "showLegend": true,
+      "followingViewWidth": 60,
+      "isSynced": true
     }
   },
   "globalVariables": {},
@@ -172,13 +206,23 @@
     "second": {
       "first": "map!solent",
       "second": {
-        "first": "Plot!thrust",
-        "second": "Plot!yaw",
-        "direction": "row",
+        "first": {
+          "first": "Plot!xte",
+          "second": "Plot!heading",
+          "direction": "row",
+          "splitPercentage": 50
+        },
+        "second": {
+          "first": "Plot!thrust",
+          "second": "Plot!yaw",
+          "direction": "row",
+          "splitPercentage": 50
+        },
+        "direction": "column",
         "splitPercentage": 50
       },
       "direction": "column",
-      "splitPercentage": 62
+      "splitPercentage": 50
     },
     "direction": "row",
     "splitPercentage": 50

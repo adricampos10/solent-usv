@@ -1,0 +1,14 @@
+# R2.3: start 30 m to port of the track, parallel to it, and join it.
+name: offset_start
+description: Start 30 m west of a northbound leg, pointing north, and converge onto it.
+spawn: {north: 0.0, east: -30.0, heading_deg: 0.0}
+route:
+  speed: 2.0
+  waypoints:
+    - {north: 0.0, east: 0.0}
+    - {north: 350.0, east: 0.0}
+timeout_s: 300
+checks:
+  R2.3: {leg: 0}
+  R2.4: {n_legs: 1}
+  R2.7: {}

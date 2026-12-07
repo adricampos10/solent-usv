@@ -164,8 +164,9 @@ package Verification {
     }
 
     // YAML scenarios run in the headless simulation, with metrics computed in
-    // pure Python from the logged pose and commands: a straight leg, a start
-    // 30 m off the track, and a dog-leg route.
+    // pure Python from the logged pose and commands (scripts/route_metrics.py):
+    // a straight leg, a start 30 m off the track, and a dog-leg route
+    // (scenarios/straight_leg.yaml, offset_start.yaml, dog_leg.yaml).
     verification def GuidanceScenarios {
         subject sim : SimulationStack;
         objective {
