@@ -1,0 +1,197 @@
+{
+  "configById": {
+    "3D!usv": {
+      "cameraState": {
+        "distance": 150.0,
+        "perspective": false,
+        "phi": 0.0,
+        "thetaOffset": 0.0,
+        "targetOffset": [
+          -10.0,
+          60.0,
+          0.0
+        ],
+        "target": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.01,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "solent_open_water",
+      "scene": {
+        "transforms": {
+          "showLabel": false,
+          "axisScale": 2,
+          "lineWidth": 2
+        }
+      },
+      "transforms": {
+        "frame:solent_open_water": {
+          "visible": false
+        },
+        "frame:wamv": {
+          "visible": false
+        },
+        "frame:wamv/wamv/base_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/base_link/contact_sensor": {
+          "visible": false
+        },
+        "frame:wamv/wamv/gps_wamv_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/gps_wamv_link/navsat": {
+          "visible": false
+        },
+        "frame:wamv/wamv/imu_wamv_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/imu_wamv_link/imu_wamv_sensor": {
+          "visible": false
+        },
+        "frame:wamv/wamv/left_engine_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/left_propeller_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/right_engine_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/right_propeller_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/left_battery_link": {
+          "visible": false
+        },
+        "frame:wamv/wamv/right_battery_link": {
+          "visible": false
+        }
+      },
+      "topics": {
+        "/gnc/route": {
+          "visible": true,
+          "lineWidth": 0.6,
+          "gradient": [
+            "#ef9f27ff",
+            "#ef9f27ff"
+          ]
+        },
+        "/gnc/track": {
+          "visible": true,
+          "lineWidth": 0.4,
+          "gradient": [
+            "#378addff",
+            "#378addff"
+          ]
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "frameId": "solent_open_water",
+          "layerId": "foxglove.Grid",
+          "size": 1000,
+          "divisions": 100,
+          "color": "#4fa3d1aa",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        },
+        "urdf": {
+          "visible": true,
+          "layerId": "foxglove.Urdf",
+          "instanceId": "urdf",
+          "label": "WAM-V",
+          "sourceType": "topic",
+          "topic": "/wamv/robot_description",
+          "framePrefix": "wamv/",
+          "displayMode": "visual",
+          "fallbackColor": "#ffffff",
+          "order": 2
+        }
+      }
+    },
+    "map!solent": {
+      "center": {
+        "lat": 50.77,
+        "lon": -1.1
+      },
+      "zoomLevel": 12,
+      "layer": "map",
+      "followTopic": "/wamv/sensors/gps/gps/fix",
+      "disabledTopics": [],
+      "topicColors": {
+        "/wamv/sensors/gps/gps/fix": "#1D9E75"
+      }
+    },
+    "Plot!heading": {
+      "title": "Heading error (\u00b0, desired \u2212 actual)",
+      "paths": [
+        {
+          "value": "/gnc/heading_error.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "heading error"
+        }
+      ],
+      "showLegend": true,
+      "followingViewWidth": 90,
+      "isSynced": true
+    },
+    "Plot!xte": {
+      "title": "Cross-track error (m, + to starboard)",
+      "paths": [
+        {
+          "value": "/gnc/cross_track_error.data",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "cross-track error"
+        }
+      ],
+      "showLegend": true,
+      "followingViewWidth": 90,
+      "isSynced": true
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "first": "3D!usv",
+    "second": {
+      "first": "map!solent",
+      "second": {
+        "first": "Plot!xte",
+        "second": "Plot!heading",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "direction": "column",
+      "splitPercentage": 40
+    },
+    "direction": "row",
+    "splitPercentage": 55
+  }
+}

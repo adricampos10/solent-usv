@@ -79,7 +79,24 @@
           "visible": false
         }
       },
-      "topics": {},
+      "topics": {
+        "/gnc/route": {
+          "visible": true,
+          "lineWidth": 0.6,
+          "gradient": [
+            "#ef9f27ff",
+            "#ef9f27ff"
+          ]
+        },
+        "/gnc/track": {
+          "visible": true,
+          "lineWidth": 0.4,
+          "gradient": [
+            "#378addff",
+            "#378addff"
+          ]
+        }
+      },
       "layers": {
         "grid": {
           "visible": true,
@@ -162,19 +179,13 @@
       }
     },
     "Plot!heading": {
-      "title": "Heading (\u00b0, nautical)",
+      "title": "Heading error (\u00b0, desired \u2212 actual)",
       "paths": [
         {
-          "value": "/gnc/heading.data",
+          "value": "/gnc/heading_error.data",
           "enabled": true,
           "timestampMethod": "receiveTime",
-          "label": "heading"
-        },
-        {
-          "value": "/gnc/heading_desired.data",
-          "enabled": true,
-          "timestampMethod": "receiveTime",
-          "label": "desired heading"
+          "label": "heading error"
         }
       ],
       "showLegend": true,

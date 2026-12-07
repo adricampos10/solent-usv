@@ -3,8 +3,10 @@
 The node only converts messages and calls into the pure-Python gnc package:
 - in:  the ground-truth pose on /wamv/pose (ENU, from VRX) and the yaw rate from
        the IMU on /wamv/sensors/imu/imu/data;
-- out: thrust in newtons on /wamv/thrusters/{left,right}/thrust, and the
-       guidance and control state on /gnc/* for plotting in Lichtblick.
+- out: thrust in newtons on /wamv/thrusters/{left,right}/thrust, the
+       guidance and control state on /gnc/* for plotting in Lichtblick, and
+       the planned route and the track made good as paths (/gnc/route and
+       /gnc/track, ENU in the world frame) for the 3D view.
 
 Waypoints are metres north and east of the world origin (NED, as in gnc).
 
@@ -24,14 +26,17 @@ from typing import Callable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import rclpy  # noqa: E402
+from rclpy.executors import ExternalShutdownException  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
+from geometry_msgs.msg import PoseStamped  # noqa: E402
+from nav_msgs.msg import Path  # noqa: E402
 from sensor_msgs.msg import Imu  # noqa: E402
 from std_msgs.msg import Bool, Float64  # noqa: E402
 from tf2_msgs.msg import TFMessage  # noqa: E402
 
 from gnc.allocation import allocate  # noqa: E402
-from gnc.angles import yaw_from_quaternion, yaw_rate_enu_to_ned  # noqa: E402
+from gnc.angles import angle_diff, ned_to_enu, yaw_from_quaternion, yaw_rate_enu_to_ned  # noqa: E402
 from gnc.control import HeadingSpeedController, Pid  # noqa: E402
 from gnc.guidance import GuidanceOutput, RouteFollower  # noqa: E402
 from gnc.state import NavState, PoseVelocityEstimator  # noqa: E402
@@ -69,6 +74,8 @@ class MotionController(Node):
             "speed_kp": 600.0, "speed_ki": 100.0,
             "speed_min": -2000.0, "speed_max": 4700.0,
             "autonomous": True,
+            "world_frame": "solent_open_water",
+            "track_every": 1.0,                    # s between points of /gnc/track
         }
         p.update(overrides)
         for name, value in p.items():
@@ -87,6 +94,11 @@ class MotionController(Node):
             speed_pid=Pid(g("speed_kp"), g("speed_ki"), 0.0, g("speed_min"), g("speed_max")))
         self.estimator = PoseVelocityEstimator(window=g("velocity_window"))
         self.autonomous = bool(g("autonomous"))
+        self.world_frame = g("world_frame")
+        self.track_every = g("track_every")
+        self.waypoints = waypoints
+        self.track = Path()
+        self.last_track_t: float | None = None
         self.on_step = on_step
 
         self.state: NavState | None = None
@@ -97,9 +109,12 @@ class MotionController(Node):
         self.left_pub = self.create_publisher(Float64, "/wamv/thrusters/left/thrust", 10)
         self.right_pub = self.create_publisher(Float64, "/wamv/thrusters/right/thrust", 10)
         self.diag = {name: self.create_publisher(Float64, f"/gnc/{name}", 10) for name in (
-            "cross_track_error", "heading", "heading_desired", "course", "course_desired",
+            "cross_track_error", "heading", "heading_desired", "heading_error",
+            "course", "course_desired",
             "speed", "speed_desired", "surge", "yaw_moment", "leg")}
         self.arrived_pub = self.create_publisher(Bool, "/gnc/arrived", 10)
+        self.route_pub = self.create_publisher(Path, "/gnc/route", 1)
+        self.track_pub = self.create_publisher(Path, "/gnc/track", 1)
 
         self.create_subscription(TFMessage, "/wamv/pose", self.on_pose, 50)
         self.create_subscription(Imu, "/wamv/sensors/imu/imu/data", self.on_imu, 50)
@@ -140,6 +155,9 @@ class MotionController(Node):
         step = Step(s, self.yaw_rate, g, f.surge, f.yaw, cmd.left, cmd.right, cmd.saturated)
         self.last_step = step
         self.publish_diagnostics(step)
+        if self.last_track_t is None or t - self.last_track_t >= self.track_every:
+            self.last_track_t = t
+            self.publish_paths(s)
         if self.on_step:
             self.on_step(step)
 
@@ -149,12 +167,32 @@ class MotionController(Node):
         self.left_pub.publish(Float64(data=float(left)))
         self.right_pub.publish(Float64(data=float(right)))
 
+    def _pose(self, north: float, east: float) -> PoseStamped:
+        x, y, _ = ned_to_enu(north, east)
+        ps = PoseStamped()
+        ps.header.frame_id = self.world_frame
+        ps.pose.position.x, ps.pose.position.y = float(x), float(y)
+        ps.pose.orientation.w = 1.0
+        return ps
+
+    def publish_paths(self, s: NavState) -> None:
+        """The planned route, and the track made good with one point per call."""
+        stamp = self.get_clock().now().to_msg()
+        route = Path()
+        route.header.frame_id, route.header.stamp = self.world_frame, stamp
+        route.poses = [self._pose(n, e) for n, e in self.waypoints]
+        self.route_pub.publish(route)
+        self.track.header.frame_id, self.track.header.stamp = self.world_frame, stamp
+        self.track.poses.append(self._pose(s.north, s.east))
+        self.track_pub.publish(self.track)
+
     def publish_diagnostics(self, st: Step) -> None:
         deg = math.degrees
         values = {
             "cross_track_error": st.guidance.track.cross,
             "heading": deg(st.state.heading),
             "heading_desired": deg(st.guidance.heading),
+            "heading_error": deg(angle_diff(st.guidance.heading, st.state.heading)),
             "course": deg(st.state.course),
             "course_desired": deg(st.guidance.course),
             "speed": st.state.speed,
@@ -173,10 +211,11 @@ def main() -> None:
     node = MotionController()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.publish_thrust(0.0, 0.0)
+        if rclpy.ok():
+            node.publish_thrust(0.0, 0.0)   # leave the thrusters idle
         node.destroy_node()
         rclpy.try_shutdown()
 
