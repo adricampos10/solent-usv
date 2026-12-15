@@ -254,7 +254,7 @@ The script exits with an error if the model doesn't resolve, so it can run in CI
 |---|---|
 | ![Logical components and their connections](docs/sysml/diagrams/3_logical_architecture.svg) | ![Operating mode state machine](docs/sysml/diagrams/3_operating_mode.svg) |
 
-More views: [operational context](docs/sysml/diagrams/1_operational_context.svg), [system context](docs/sysml/diagrams/2_system_context.svg), [system requirements](docs/sysml/diagrams/2_system_requirements.svg), [physical architecture](docs/sysml/diagrams/4_physical_architecture.svg), and for milestone 2 the [motion controller](docs/sysml/diagrams/3_motion_controller.svg) (guidance, then heading and speed control, then actuator allocation), its [route following](docs/sysml/diagrams/3_route_following.svg) states and its [requirements](docs/sysml/diagrams/verification_milestone2.svg).
+More views: [operational context](docs/sysml/diagrams/1_operational_context.svg), [system context](docs/sysml/diagrams/2_system_context.svg), [system requirements](docs/sysml/diagrams/2_system_requirements.svg), [physical architecture](docs/sysml/diagrams/4_physical_architecture.svg), and for milestone 2 the [motion controller](docs/sysml/diagrams/3_motion_controller.svg) (guidance, then heading and speed control, then actuator allocation), its [route following](docs/sysml/diagrams/3_route_following.svg) states and its [requirements](docs/sysml/diagrams/verification_milestone2.svg); for milestone 3 the [route planning](docs/sysml/diagrams/3_route_planning.svg) states and the [requirements](docs/sysml/diagrams/verification_milestone3.svg).
 
 ## Data sources
 | Data | Source | Licence | How I use it |

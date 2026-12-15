@@ -33,6 +33,7 @@ package PhysicalArchitecture {
     part def Hull {
         attribute length : LengthValue;
         attribute mass : MassValue;
+        attribute draft : LengthValue;
     }
     part def Thruster {
         port cmd : ~Thrust;
@@ -70,7 +71,11 @@ package PhysicalArchitecture {
         part motionController : Ros2Node {
             attribute :>> implementation = "Python";
         }
-        part routePlanner : Ros2Node {       // milestone 3: A* on the chart grid
+        // Milestone 3: the chart model and the planner in one node. It reads the
+        // EMODnet bathymetry tile, builds the planning grid, runs A* and
+        // publishes the route for the motion controller, and the grid for
+        // Lichtblick.
+        part routePlanner : Ros2Node {
             attribute :>> implementation = "Python";
         }
         part rosGzBridge : Ros2Node;         // Gazebo <-> ROS 2 topics
@@ -82,6 +87,12 @@ package PhysicalArchitecture {
         part hull : Hull {
             attribute :>> length = 4.9 [m];
             attribute :>> mass = 180.0 [kg];   // base link mass in the VRX model
+            // The deepest point is the propellers, not the floats (0.213 m
+            // radius): in VRX the propeller sits 0.509 m below the engine mount,
+            // about 0.19 m below the base link (wamv_aft_thrusters.xacro and
+            // engine.xacro). 0.5 m is a conservative figure for planning; a
+            // monohull would change it.
+            attribute :>> draft = 0.5 [m];
         }
         part leftThruster : Thruster;
         part rightThruster : Thruster;
@@ -102,10 +113,13 @@ package PhysicalArchitecture {
     // ---------- Allocation of logical components (level 3 -> level 4) ----------
     // Localisation: in milestone 2 the ground-truth pose from Gazebo, through the
     // ROS-Gazebo bridge, so guidance and control are tested on their own; state
-    // estimation from GNSS and IMU comes later. Still to decide: chart model
-    // (milestones 3-5), traffic picture and collision avoidance (milestone 6),
-    // mission manager.
+    // estimation from GNSS and IMU comes later. The chart model goes in the
+    // route planner node while it is charted depth only (milestone 3); tide and
+    // tidal stream may move it to a node of its own (milestones 4-5). Still to
+    // decide: traffic picture and collision avoidance (milestone 6), mission
+    // manager.
     allocate LogicalArchitecture::logicalUsv.localisation to physicalUsv.computer.rosGzBridge;
     allocate LogicalArchitecture::logicalUsv.controller to physicalUsv.computer.motionController;
     allocate LogicalArchitecture::logicalUsv.planner to physicalUsv.computer.routePlanner;
+    allocate LogicalArchitecture::logicalUsv.chart to physicalUsv.computer.routePlanner;
 }

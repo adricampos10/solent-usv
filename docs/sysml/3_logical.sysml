@@ -10,6 +10,7 @@ package LogicalArchitecture {
     item def TidalStream;    // predicted current (set and drift) at the boat's position
     item def TrafficTracks;  // other vessels and their predicted paths
     item def PlannedRoute;   // planned path to the destination
+    item def Destination;    // where the mission goes, from the mission manager
     item def MotionCommand;  // desired speed and turn rate
     item def ModeCommand;    // manual, autonomous, stop
     item def MotionSetpoint; // desired heading and speed, from guidance to control
@@ -20,6 +21,7 @@ package LogicalArchitecture {
     port def Stream { out item stream : TidalStream; }
     port def Tracks { out item tracks : TrafficTracks; }
     port def Route { out item route : PlannedRoute; }
+    port def Goal { out item destination : Destination; }
     port def Motion { out item command : MotionCommand; }
     port def Mode { out item mode : ModeCommand; }
     port def Setpoint { out item setpoint : MotionSetpoint; }
@@ -32,7 +34,10 @@ package LogicalArchitecture {
     }
     part def ChartModel {
         doc /* Combines bathymetry, predicted tide and seamarks into the area that
-             * is navigable right now, and predicts the tidal stream. */
+             * is navigable right now, and predicts the tidal stream. Milestone 3:
+             * charted depth only, as a grid of cells that are forbidden where they
+             * are land, have no data, or are shallower than the draft plus the
+             * safety margin. */
         port area : Area;
         port stream : Stream;
     }
@@ -41,9 +46,12 @@ package LogicalArchitecture {
         port tracks : Tracks;
     }
     part def RoutePlanner {
-        doc /* Plans a route through the navigable area to the destination. */
+        doc /* Plans a route through the navigable area to the destination: A* on the
+             * chart grid, keeping clear of forbidden cells, then the grid path
+             * reduced to the few waypoints the guidance follows (milestone 3). */
         port pose : ~Pose;
         port area : ~Area;
+        port destination : ~Goal;
         port route : Route;
     }
     part def CollisionAvoidance {
@@ -109,6 +117,7 @@ package LogicalArchitecture {
         doc /* Receives missions and commands from shore and decides the operating
              * mode. */
         port mode : Mode;
+        port destination : Goal;
     }
 
     part def LogicalUSV {
@@ -129,6 +138,7 @@ package LogicalArchitecture {
         connect planner.route to avoidance.planned;
         connect avoidance.safe to controller.route;
         connect mission.mode to controller.mode;
+        connect mission.destination to planner.destination;
     }
 
     part logicalUsv : LogicalUSV;
@@ -146,7 +156,9 @@ package LogicalArchitecture {
     // ---------- Behaviour of the mission manager ----------
     // Milestone 1 uses Idle, Manual and Stopped; autonomous modes arrive
     // with my own guidance in milestone 2 and collision avoidance in milestone 6.
+    // A mission starts only with a route ready from the planner (R3.6).
     state def OperatingMode {
+        attribute routeReady : ScalarValues::Boolean;   // RoutePlanning is in RouteReady
         entry; then Idle;
 
         state Idle;
@@ -161,7 +173,7 @@ package LogicalArchitecture {
         state Stopped;   // thrust forced to zero
 
         transition take_control first Idle then Manual;
-        transition start_mission first Idle then Autonomous;
+        transition start_mission first Idle if routeReady then Autonomous;
         transition stop_manual first Manual then Stopped;
         transition stop_autonomous first Autonomous then Stopped;
         transition reset first Stopped then Idle;
@@ -179,5 +191,26 @@ package LogicalArchitecture {
 
         transition next_leg first OnLeg then OnLeg;
         transition last_waypoint first OnLeg then Arrived;
+    }
+
+    // ---------- Behaviour of the route planner (milestone 3) ----------
+    // A mission is only started with a route that meets the clearance
+    // requirement; otherwise the planner reports that there is no route and
+    // the boat stays where it is (R3.6).
+    state def RoutePlanning {
+        entry; then Waiting;
+
+        state Waiting;     // no destination yet, or cancelled
+        state Planning;    // A* on the chart grid, then simplification to waypoints
+        state RouteReady;  // route published for the guidance
+        state NoRoute;     // start or destination in forbidden water, or no clear path
+
+        transition new_destination first Waiting then Planning;
+        transition found first Planning then RouteReady;
+        transition not_found first Planning then NoRoute;
+        // replan and retry: the operator sends a new destination
+        transition replan first RouteReady then Planning;
+        transition retry first NoRoute then Planning;
+        transition cancel first NoRoute then Waiting;
     }
 }

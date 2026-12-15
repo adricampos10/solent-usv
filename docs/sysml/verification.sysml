@@ -178,4 +178,137 @@ package Verification {
             verify milestone2Requirements.thrustLimits;
         }
     }
+
+    // ---------- Milestone 3: chart and A* planner ----------
+    // Charted depth only: the tide is added in milestone 4. Chart datum in the
+    // Solent is approximately LAT. The height of tide falls below it only with
+    // negative surges (high pressure, offshore winds), by a few tenths of a
+    // metre, which the 1.0 m margin covers; so planning on charted depth meets
+    // SR1 conservatively. EMODnet mixes vertical references by survey, so I
+    // check the reference of the surveys behind this tile before relying on it.
+    requirement def <'R3.1'> ChartGrid {
+        doc /* The chart model shall resample the EMODnet bathymetry (mean depth per
+             * cell below chart datum; cells of 1/16 arc-minute, about 116 m north-
+             * south and 73 m east-west at 50.8 N) to a planning grid of square
+             * 25 m cells in metres north and east of the world origin, each taking
+             * the depth of the chart cell it falls in. A cell shall be forbidden
+             * when it is land, has no data, or its depth is less than the draft
+             * plus the safety margin. A land point on the Isle of Wight and the
+             * Bramble Bank shall fall in the right cells, within half a chart
+             * cell. */
+        subject sim : SimulationStack;
+        attribute draft : LengthValue = 0.5 [m];
+        attribute safetyMargin : LengthValue = 1.0 [m];
+        attribute cellSize : LengthValue = 25 [m];
+    }
+    requirement def <'R3.2'> ShallowClearance {
+        doc /* Every point of the planned route, including the straight legs between
+             * waypoints, shall be at least 120 m from the nearest edge of any
+             * forbidden cell. The 120 m covers the uncertainty of where a chart
+             * cell boundary really is and the boat's cross-track error. A shoal
+             * smaller than a chart cell is averaged into a deeper mean and is not
+             * seen at all: a known limit of a 115 m mean grid. */
+        subject sim : SimulationStack;
+        attribute minClearance : LengthValue = 120 [m];
+    }
+    // R3.3-R3.5 are design and performance requirements of the planner, with
+    // no system requirement above them.
+    requirement def <'R3.3'> ShortestPath {
+        doc /* On the 8-connected planning grid, with the cost of a step equal to its
+             * length and the octile distance as heuristic (admissible and
+             * consistent), the A* path shall have the same cost as the path
+             * Dijkstra finds on the same grid, within a relative tolerance of
+             * 1e-9 for floating-point rounding. */
+        subject sim : SimulationStack;
+    }
+    requirement def <'R3.4'> RouteSimplification {
+        doc /* The planner shall reduce the grid path to waypoints for the guidance:
+             * every leg straight and meeting R3.2, checked at points no more than
+             * 12.5 m (half a planning cell) apart along it; every intermediate
+             * waypoint a turn of at least 5°; and the route no longer than the
+             * grid path. */
+        subject sim : SimulationStack;
+        attribute minTurn : AngularMeasureValue = 5 ['°'];
+        attribute checkSpacing : LengthValue = 12.5 [m];
+    }
+    requirement def <'R3.5'> PlanningTime {
+        doc /* With the planning grid already built at start-up, A* plus
+             * simplification shall plan from Spithead to a point off Cowes,
+             * outside the harbour (whose entrance is narrower than twice the
+             * R3.2 clearance), in under 5 s in the Docker container on the
+             * development Mac. The route passes the Ryde Middle and the Bramble
+             * Bank and shall keep the R3.2 clearance from both. */
+        subject sim : SimulationStack;
+        attribute maxTime : TimeValue = 5 [s];
+    }
+    requirement def <'R3.6'> NoRoute {
+        doc /* If the start or the destination is in forbidden water or within the
+             * R3.2 clearance of it, or no route meets R3.2, the planner shall
+             * report that there is no route instead of returning one, and the
+             * boat shall not start: thrust stays zero and the mode stays Idle. */
+        subject sim : SimulationStack;
+    }
+    requirement def <'R3.7'> FollowPlannedRoute {
+        doc /* In VRX, the boat shall follow a route the planner made from the chart:
+             * on every leg of at least 300 m, the cross-track limits of R2.2 once
+             * settled; the track made good at least 100 m from any forbidden cell
+             * (VRX has no seabed, so this is the only check of the boat's real
+             * clearance); and stop within 10 m of the destination. */
+        subject sim : SimulationStack;
+        attribute minTrackClearance : LengthValue = 100 [m];
+        attribute arrivalRadius : LengthValue = 10 [m];
+    }
+
+    requirement milestone3Requirements {
+        subject sim : SimulationStack;
+        requirement chartGrid : ChartGrid;
+        requirement clearance : ShallowClearance;
+        requirement shortest : ShortestPath;
+        requirement simplification : RouteSimplification;
+        requirement planningTime : PlanningTime;
+        requirement noRoute : NoRoute;
+        requirement followRoute : FollowPlannedRoute;
+    }
+
+    part milestone3 : SimulationStack;
+    satisfy milestone3Requirements by milestone3;
+
+    // Traceability: these refine SR1. R3.6 is how the system meets the
+    // "or follow" half of SR1: with no compliant route it does not move.
+    dependency ChartGrid to SystemAnalysis::UnderKeelClearance;
+    dependency ShallowClearance to SystemAnalysis::UnderKeelClearance;
+    dependency NoRoute to SystemAnalysis::UnderKeelClearance;
+    dependency FollowPlannedRoute to SystemAnalysis::UnderKeelClearance;
+
+    // Known limitation for later milestones: a start at a pontoon or in a
+    // marina is always within 120 m of a forbidden cell, so it gives no route.
+    // That needs a relaxed clearance on the first and last legs.
+
+    // Pure-Python unit tests with pytest, no ROS: the grid from a small
+    // synthetic chart and from the real EMODnet tile (known cells), A* against
+    // Dijkstra, clearance along every leg, simplification, timing from
+    // Spithead to off Cowes, and the no-route answer.
+    verification def PlannerUnitTests {
+        subject sim : SimulationStack;
+        objective {
+            verify milestone3Requirements.chartGrid;
+            verify milestone3Requirements.clearance;
+            verify milestone3Requirements.shortest;
+            verify milestone3Requirements.simplification;
+            verify milestone3Requirements.planningTime;
+            verify milestone3Requirements.noRoute;
+        }
+    }
+
+    // YAML scenarios in the headless simulation: the planner makes the route
+    // from the chart and the motion controller of milestone 2 follows it; and
+    // a destination on shallow water, where the boat must stay put.
+    verification def PlannerScenarios {
+        subject sim : SimulationStack;
+        objective {
+            verify milestone3Requirements.clearance;
+            verify milestone3Requirements.noRoute;
+            verify milestone3Requirements.followRoute;
+        }
+    }
 }

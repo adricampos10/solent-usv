@@ -23,8 +23,10 @@ VIEWS = [
     ("3_operating_mode", "%viz --view=State LogicalArchitecture::OperatingMode"),
     ("3_motion_controller", "%viz --view=Interconnection LogicalArchitecture::MotionController"),
     ("3_route_following", "%viz --view=State LogicalArchitecture::RouteFollowing"),
+    ("3_route_planning", "%viz --view=State LogicalArchitecture::RoutePlanning"),
     ("4_physical_architecture", "%viz --view=Interconnection PhysicalArchitecture::PhysicalUSV"),
     ("verification_milestone2", "%viz --view=Tree Verification::milestone2Requirements"),
+    ("verification_milestone3", "%viz --view=Tree Verification::milestone3Requirements"),
 ]
 
 # Horizontal gap between boxes, where the default is too wide for a view.
