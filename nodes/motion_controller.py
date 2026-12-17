@@ -9,9 +9,16 @@ The node only converts messages and calls into the pure-Python gnc package:
        /gnc/track, ENU in the world frame) for the 3D view.
 
 Waypoints are metres north and east of the world origin (NED, as in gnc).
+They come either from the `waypoints` parameter (milestone 2), or, with
+`route_topic` set, from the route planner (milestone 3) as a nav_msgs/Path in
+ENU. In that mode the node keeps the thrusters at zero until a route arrives,
+and again after an empty route, which is how the planner says there is no
+route (R3.6). Each new route starts again from its first leg.
 
     PYTHONPATH=/ws python3 /ws/nodes/motion_controller.py --ros-args \
         -p waypoints:="[0.0, 0.0, 300.0, 0.0]" -p speed:=2.0
+    PYTHONPATH=/ws python3 /ws/nodes/motion_controller.py --ros-args \
+        -p route_topic:=/planner/route
 
 To run a whole scenario and check its requirements: scripts/run_scenario.sh.
 """
@@ -29,6 +36,7 @@ import rclpy  # noqa: E402
 from rclpy.executors import ExternalShutdownException  # noqa: E402
 from rclpy.node import Node  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
+from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
 from geometry_msgs.msg import PoseStamped  # noqa: E402
 from nav_msgs.msg import Path  # noqa: E402
 from sensor_msgs.msg import Imu  # noqa: E402
@@ -76,27 +84,27 @@ class MotionController(Node):
             "autonomous": True,
             "world_frame": "solent_open_water",
             "track_every": 1.0,                    # s between points of /gnc/track
+            "route_topic": "",                     # e.g. /planner/route; "" = use waypoints
         }
         p.update(overrides)
         for name, value in p.items():
             self.declare_parameter(name, value)
         g = lambda name: self.get_parameter(name).value  # noqa: E731
 
-        flat = list(g("waypoints"))
-        if len(flat) < 4 or len(flat) % 2:
-            raise ValueError("waypoints must be north, east pairs: at least two points")
-        waypoints = [(flat[i], flat[i + 1]) for i in range(0, len(flat), 2)]
-        self.route = RouteFollower(waypoints, speed=g("speed"), delta=g("delta"),
-                                   kappa=g("kappa"), acceptance_radius=g("acceptance_radius"))
-        self.controller = HeadingSpeedController(
-            heading_pid=Pid(g("heading_kp"), g("heading_ki"), g("heading_kd"),
-                            -g("heading_max"), g("heading_max")),
-            speed_pid=Pid(g("speed_kp"), g("speed_ki"), 0.0, g("speed_min"), g("speed_max")))
+        self.g = g
+        self.last_t: float | None = None
+        self.route: RouteFollower | None = None
+        self.waypoints: list[tuple[float, float]] = []
+        self.route_topic = g("route_topic")
+        if not self.route_topic:
+            flat = list(g("waypoints"))
+            if len(flat) < 4 or len(flat) % 2:
+                raise ValueError("waypoints must be north, east pairs: at least two points")
+            self.set_route([(flat[i], flat[i + 1]) for i in range(0, len(flat), 2)])
         self.estimator = PoseVelocityEstimator(window=g("velocity_window"))
         self.autonomous = bool(g("autonomous"))
         self.world_frame = g("world_frame")
         self.track_every = g("track_every")
-        self.waypoints = waypoints
         self.track = Path()
         self.last_track_t: float | None = None
         self.on_step = on_step
@@ -118,9 +126,35 @@ class MotionController(Node):
 
         self.create_subscription(TFMessage, "/wamv/pose", self.on_pose, 50)
         self.create_subscription(Imu, "/wamv/sensors/imu/imu/data", self.on_imu, 50)
+        if self.route_topic:
+            latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.create_subscription(Path, self.route_topic, self.on_route, latched)
         self.create_timer(1.0 / g("rate_hz"), self.step)
 
+    def set_route(self, waypoints: list[tuple[float, float]]) -> None:
+        """Follow a new route from its first leg, with fresh controllers."""
+        g = self.g
+        self.waypoints = waypoints
+        if len(waypoints) < 2:
+            self.route = None
+            return
+        self.route = RouteFollower(waypoints, speed=g("speed"), delta=g("delta"),
+                                   kappa=g("kappa"), acceptance_radius=g("acceptance_radius"))
+        self.controller = HeadingSpeedController(
+            heading_pid=Pid(g("heading_kp"), g("heading_ki"), g("heading_kd"),
+                            -g("heading_max"), g("heading_max")),
+            speed_pid=Pid(g("speed_kp"), g("speed_ki"), 0.0, g("speed_min"), g("speed_max")))
+        self.last_t = None
+
     # ---------- ROS boundary: ENU in ----------
+
+    def on_route(self, msg: Path) -> None:
+        waypoints = [(ps.pose.position.y, ps.pose.position.x) for ps in msg.poses]
+        self.set_route(waypoints)
+        if self.route is None:
+            self.get_logger().info("no route: thrusters held at zero")
+        else:
+            self.get_logger().info(f"new route with {len(waypoints)} waypoints")
 
     def now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
@@ -142,6 +176,9 @@ class MotionController(Node):
     def step(self) -> None:
         t = self.now()
         if self.state is None or self.yaw_rate is None:
+            return
+        if self.route is None:                  # no route: idle (R3.6)
+            self.publish_thrust(0.0, 0.0)
             return
         dt = 0.0 if self.last_t is None else max(0.0, t - self.last_t)
         self.last_t = t

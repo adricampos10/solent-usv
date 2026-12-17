@@ -95,6 +95,15 @@
             "#378addff",
             "#378addff"
           ]
+        },
+        "/planner/chart": {
+          "visible": true,
+          "colorMode": "custom",
+          "minColor": "#1b3a6bff",
+          "maxColor": "#c4a860ff",
+          "unknownColor": "#00000000",
+          "invalidColor": "#00000000",
+          "frameLocked": false
         }
       },
       "layers": {
