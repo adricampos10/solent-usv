@@ -1,0 +1,16 @@
+# R3.7: the planner makes the route from the chart and the boat follows it.
+# Spitbank Fort, just north-east of the world origin, shows on the EMODnet
+# chart as a patch of forbidden water; the straight line from the start to
+# the destination passes too close to it, so the route goes round it.
+name: round_spitbank_fort
+description: Plan from 700 m south of the origin to the far side of Spitbank Fort and follow the route.
+spawn: {north: -700.0, east: 0.0, heading_deg: 28.6}
+planner:
+  destination: {north: 500.0, east: 300.0}
+route:
+  speed: 2.0
+timeout_s: 800
+checks:
+  R3.7: {}
+  R2.4: {n_legs: 2}
+  R2.7: {}

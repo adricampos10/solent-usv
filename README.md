@@ -15,6 +15,7 @@ I'm building a simulated **autonomous surface vessel (USV)** that plans and foll
 - [Milestone 1: VRX in Docker](#milestone-1-vrx-in-docker)
 - [The physics behind the navigation](#the-physics-behind-the-navigation): heading and course, the guidance law, a worked example, each term on its own, actuator allocation
 - [Milestone 2: guidance and control](#milestone-2-guidance-and-control): the motion controller, scenarios and results
+- [Milestone 3: chart and A\* planner](#milestone-3-chart-and-a-planner): the chart, the planner, the ROS 2 node and the results
 - [System design (SysML v2, Arcadia levels)](#system-design-sysml-v2-arcadia-levels)
 - [Data sources](#data-sources)
 
@@ -31,7 +32,7 @@ I write everything in Python first. Once the whole demo works, I may port the gu
 ## Roadmap
 1. **VRX in Docker** *(done, see [Milestone 1](#milestone-1-vrx-in-docker))*. The VRX `jazzy` branch (ROS 2 Jazzy + Gazebo Harmonic) runs headless in Docker on my Mac, with a WAM-V that I can drive and watch in Lichtblick through `foxglove_bridge`.
 2. **Guidance and control** *(done, see [Milestone 2](#milestone-2-guidance-and-control))*. LOS guidance between waypoints, with all angles in NED internally and a unit-tested conversion to and from ROS's ENU, and heading and speed PID loops that ask for a surge force and a yaw moment, in Python and unit-tested with pytest. A separate actuator allocation layer turns that force and moment into left and right thrust, within each thruster's limits (in VRX, about 2350 N ahead but only 1000 N astern); it is the only part that knows which boat it drives. The boat follows a straight track and a dog-leg in calm water, and I record the runs to show it joins the track the way the LOS geometry below predicts. The first scenarios and the CI start here.
-3. **Chart and A\* planner.** I download an EMODnet DTM tile for the Solent and turn it into a cost grid where depth < draft + margin is forbidden. My own A\* plans a route across it, for example from Portsmouth to Cowes without touching the shallows.
+3. **Chart and A\* planner** *(done, see [Milestone 3](#milestone-3-chart-and-a-planner))*. I cut the Solent out of the EMODnet bathymetry and turn it into a grid where water shallower than the draft plus a margin is forbidden. My own A\* plans a route across it that keeps clear of the shallows, for example from Spithead into Southampton Water past the Bramble Bank, and the boat follows it in the simulation.
 4. **Tides.** I add the predicted tide height to the charted depth (both referenced to chart datum, roughly LAT), so the grid changes with time. A scenario checks that the same route passes at high water and fails at low water.
 5. **Tidal currents.** VRX simulates wind and waves but not current, and in the Solent the tidal stream often matters more than the wind. I generate my own current field, with strength and direction following the tide (flood, ebb, springs and neaps), and a Python node applies it to the boat through Gazebo's wrench topic. Gazebo's water doesn't move, so the node applies the drag the hull would feel from its speed relative to the moving water, not a fixed push. The compensation goes in the guidance, not in the forces: a uniform current doesn't push the boat, it carries it, so what has to change is the heading. Then I compare three ways of crossing the same current:
    - **Homing**, with the bow always pointed at the destination: the boat drifts down-tide and follows a curve.
@@ -232,6 +233,45 @@ CAPTION="..." scripts/record_scenario.sh scenarios/offset_start.yaml 75   # 75 s
 
 ![The WAM-V in Lichtblick joining the track from 30 m off: route, track, cross-track error and heading error](docs/img/milestone2_offset_start.gif)
 
+## Milestone 3: chart and A\* planner
+The boat now plans its own route on a chart of the Solent, keeping clear of the shallows, and follows it with the controller of milestone 2. The requirements (R3.1–R3.7, traced to the system requirement SR1, under-keel clearance) are in [`verification.sysml`](docs/sysml/verification.sysml).
+
+**The chart** ([`gnc/chart.py`](gnc/chart.py)). I cut the Solent, from Spithead to west of Cowes, out of the EMODnet Digital Terrain Model 2024 ([`data/`](data/)). Its cells are 1/16 arc-minute: about 116 m north–south but only 73 m east–west at this latitude. For each cell EMODnet gives the mean of the soundings and also the shallowest one; I plan on the shallowest, because the mean hides a shoal smaller than the cell (in 514 cells of this tile the mean is deep enough and the shallowest sounding is not). Cells that EMODnet filled in from their neighbours, with no soundings of their own, count as no data. The heights are referenced to Lowest Astronomical Tide, and until milestone 4 adds the tide I plan on them as they are: the water is almost never lower than that, and the 1 m margin covers the few tenths of a metre a negative surge can take off.
+
+Latitude and longitude become metres north and east of the world origin the way Gazebo does it, through Earth-centred coordinates on the WGS84 ellipsoid, so a point on the chart and the same point in the simulation agree. Then I resample the chart onto square 25 m cells. That adds no detail, since each 25 m cell copies the depth of the chart cell it falls in, but it keeps the geometry simple and exact. A cell is forbidden if it is land, has no data, or has less water than the draft (0.5 m, set by the WAM-V's propellers) plus a 1 m margin, so 1.5 m.
+
+![The planning grid: land and no data in grey, forbidden water in sand, the 120 m clearance in orange, and navigable water in blue, darker with depth](docs/img/milestone3_chart.png)
+
+**The planner** ([`gnc/planner.py`](gnc/planner.py)). Every point of the route has to stay at least 120 m from the edge of any forbidden cell (R3.2). That covers the uncertainty of where a 115 m chart cell really ends and the boat's cross-track error; a shoal smaller than a cell is still a known limit of this chart.
+1. *Where the search may go.* A point on the step between two neighbouring cell centres, even a diagonal one, is never more than 25/√2 ≈ 17.7 m from one of them. So I let A\* use only cells whose centre is 120 + 17.7 m from forbidden water, and then the whole grid path meets R3.2.
+2. *A\*.* Eight neighbours, each step costing its length, and the octile distance, the shortest path with no obstacles, as the heuristic. It never overestimates and never drops by more than the step just taken, so A\* finds a path exactly as short as Dijkstra's (R3.3, checked in the tests on random grids and on the Solent) while expanding far fewer cells.
+3. *Waypoints.* The grid path zigzags in 45° steps, so I reduce it to the few waypoints the guidance needs: from each waypoint I go as far along the path as a straight leg stays clear, checked every 12.5 m, and then drop any waypoint that turns by less than 5° if the merged leg is still clear (R3.4).
+
+If the start or the destination is in forbidden water, too close to it, or no route keeps the clearance, the planner says so instead of returning one, and the boat does not start (R3.6). The grid takes under a second to build at start-up; on the whole tile a plan takes well under 0.1 s, against 5 s allowed (R3.5). From Spithead into Southampton Water the route passes north of the Ryde Middle and the Bramble Bank, 16.6 km in four waypoints:
+
+![Planned route from Spithead into Southampton Water, past the Ryde Middle and the Bramble Bank](docs/img/milestone3_route.png)
+
+A shortest path keeps as close to the shallows as it is allowed: here its nearest point is 121 m from forbidden water. That meets R3.2, but a skipper would keep to the middle of the channel. A cost that grows near the shallows would do the same, at the price of a route that is no longer the shortest; I leave it for later.
+
+**In the simulation.** The route planner node ([`nodes/route_planner.py`](nodes/route_planner.py)) builds the grid at start-up and publishes it for Lichtblick. When it gets a destination, on `/mission/destination` or as a parameter, it plans from the boat's position and publishes the route. The motion controller, with `route_topic` set, follows each new route from its first leg, and keeps the thrusters at zero while it has none. A scenario file names a destination instead of waypoints:
+```bash
+scripts/run_scenario.sh scenarios/round_spitbank_fort.yaml
+scripts/run_scenario.sh scenarios/no_route.yaml
+```
+
+Spitbank Fort, just north-east of the world origin, shows on the chart as a cell with no usable depth, so a straight line past it comes too close and the route has to go round:
+
+| Scenario | Requirement | Result |
+|---|---|---|
+| Round Spitbank Fort, 1.28 km, 2 legs | R3.7 R2.2 on every leg of 300 m or more | Pass: RMS 0.03 and 0.15 m, max 0.08 and 0.60 m |
+| | R3.7 track made good ≥ 100 m from forbidden water | Pass: 124.8 m |
+| | R3.7 stop within 10 m of the destination | Pass: 9.9 m |
+| Destination on the fort | R3.6 no route, the boat does not start | Pass: no route, 0 N for 30 s, drifted 0.06 m |
+
+The stop is always close to 10 m because the controller ends the route on entering the 10 m acceptance circle of the last waypoint (R2.4). The check on the track made good is the only test of the boat's real clearance from the shallows: VRX has no seabed, so in the simulation the boat can never run aground.
+
+![Spitbank Fort: the planned route in magenta and the track the WAM-V made good in VRX in cyan, round the 120 m clearance in orange](docs/img/milestone3_spitbank_fort.png)
+
 ## System design (SysML v2, Arcadia levels)
 Before I implement each milestone, I model it in **SysML v2 textual notation**, in [`docs/sysml/`](docs/sysml). I organise the model following the four levels of the Arcadia method, one file per level, linked by allocations, so every part of the design traces back to a need in the Solent:
 
@@ -259,7 +299,7 @@ More views: [operational context](docs/sysml/diagrams/1_operational_context.svg)
 ## Data sources
 | Data | Source | Licence | How I use it |
 |---|---|---|---|
-| Bathymetry | [EMODnet Bathymetry](https://emodnet.ec.europa.eu/en/bathymetry) DTM, about 115 m grid, depths referenced to LAT | CC BY 4.0 | Download once with a WCS request and store a small tile |
+| Bathymetry | [EMODnet Bathymetry](https://emodnet.ec.europa.eu/en/bathymetry) DTM 2024, cells of 1/16 arc-minute (about 116 × 73 m here), heights referenced to LAT | Free use and redistribution with attribution | Downloaded once from the EMODnet ERDDAP server with [`scripts/fetch_emodnet.py`](scripts/fetch_emodnet.py) and stored, with its citation, in [`data/`](data/) |
 | Seamarks | [OpenSeaMap](https://www.openseamap.org/) `seamark:*` tags from OpenStreetMap, through the Overpass API | ODbL, © OpenStreetMap contributors | Query once and store a GeoJSON snapshot |
 | Tides | [ADMIRALTY UK Tidal API](https://admiraltyapi.portal.azure-api.net/), Discovery tier (free) | UKHO terms | High and low water times and heights; needs a free API key |
 

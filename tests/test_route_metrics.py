@@ -1,8 +1,10 @@
 import math
+from array import array
 
+from gnc.chart import ChartGrid, GridSpec
 from route_metrics import (
-    Sample, check_convergence, check_heading, check_sequencing, check_speed,
-    check_thrust_limits, check_track_following,
+    Sample, check_convergence, check_heading, check_no_route, check_planned_route,
+    check_sequencing, check_speed, check_thrust_limits, check_track_following,
 )
 
 
@@ -66,3 +68,53 @@ def test_heading_and_speed():
 def test_thrust_limits():
     assert check_thrust_limits(run([0.0] * 5, thrust=(2354.0, -1000.0)))[0]
     assert not check_thrust_limits(run([0.0] * 5, thrust=(2400.0, 0.0)))[0]
+
+
+# ----- milestone 3 -----
+def deep_water_with_a_shoal(shoal_north):
+    """1 km square of deep water, 25 m cells, from (-500, -100), with one shallow
+    cell whose south edge is at shoal_north."""
+    rows, cols = 40, 40
+    depth = array("d", [20.0] * (rows * cols))
+    r = int((shoal_north + 500.0) // 25.0)
+    depth[r * cols + 10] = 0.5
+    return ChartGrid(GridSpec(-500.0, -100.0, 25.0, rows, cols), depth, 1.5)
+
+
+def test_planned_route_passes():
+    samples = run([0.3 * math.sin(i / 5) for i in range(150)], arrived_tail=5)
+    ok, msg = check_planned_route(samples, grid=deep_water_with_a_shoal(300.0))
+    assert ok, msg
+    assert "stopped" in msg
+
+
+def test_planned_route_fails_too_close_to_shoal():
+    # The track runs along north = 0; the shoal's edge is 50 m away.
+    samples = run([0.0] * 150, arrived_tail=5)
+    ok, msg = check_planned_route(samples, grid=deep_water_with_a_shoal(50.0))
+    assert not ok and "50.0 m from forbidden water" in msg
+
+
+def test_planned_route_fails_without_arrival_or_far_from_the_goal():
+    samples = run([0.0] * 150)
+    ok, msg = check_planned_route(samples, grid=deep_water_with_a_shoal(300.0))
+    assert not ok and "never arrived" in msg
+    short = run([0.0] * 140, arrived_tail=5)       # stops 20 m short of the 300 m leg
+    ok, msg = check_planned_route(short, grid=deep_water_with_a_shoal(300.0))
+    assert not ok and "stopped 22.0 m" in msg
+
+
+def test_planned_route_skips_short_legs():
+    samples = run([0.0] * 150, arrived_tail=5)
+    ok, msg = check_planned_route(samples, min_leg=400.0, grid=deep_water_with_a_shoal(300.0))
+    assert not ok and "no leg of 400 m" in msg
+
+
+def test_no_route():
+    idle = run([0.0] * 30, step=0.02, thrust=(0.0, 0.0))     # drifts 0.6 m
+    ok, msg = check_no_route(idle, planned=False)
+    assert ok, msg
+    ok, _ = check_no_route(idle, planned=True)
+    assert not ok
+    ok, _ = check_no_route(run([0.0] * 30, step=0.02, thrust=(5.0, 0.0)), planned=False)
+    assert not ok

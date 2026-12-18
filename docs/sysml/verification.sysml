@@ -301,8 +301,9 @@ package Verification {
     }
 
     // YAML scenarios in the headless simulation: the planner makes the route
-    // from the chart and the motion controller of milestone 2 follows it; and
-    // a destination on shallow water, where the boat must stay put.
+    // from the chart and the motion controller of milestone 2 follows it round
+    // Spitbank Fort; and a destination on the fort, where the boat must stay
+    // put (scenarios/round_spitbank_fort.yaml, no_route.yaml).
     verification def PlannerScenarios {
         subject sim : SimulationStack;
         objective {

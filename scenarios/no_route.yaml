@@ -1,0 +1,14 @@
+# R3.6: a destination on forbidden water (the patch of Spitbank Fort). The
+# planner reports that there is no route, and the boat must not start.
+name: no_route
+description: Ask for a destination on Spitbank Fort; the planner refuses and the boat stays put for 30 s.
+spawn: {north: -700.0, east: 0.0, heading_deg: 0.0}
+planner:
+  destination: {north: -64.0, east: 119.0}
+  idle_s: 30
+route:
+  speed: 2.0
+timeout_s: 60
+checks:
+  R3.6: {}
+  R2.7: {}

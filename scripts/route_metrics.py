@@ -1,4 +1,4 @@
-"""Pure-Python checks for the milestone 2 scenarios (no ROS imports).
+"""Pure-Python checks for the milestone 2 and 3 scenarios (no ROS imports).
 
 Each check takes the samples a scenario run recorded, one per control step, and
 decides whether a requirement in docs/sysml/verification.sysml is met. The
@@ -8,7 +8,9 @@ which checks apply and on which legs.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
+from functools import lru_cache
 
 from gnc.allocation import MAX_THRUST, MIN_THRUST
 
@@ -115,6 +117,72 @@ def check_thrust_limits(samples: list[Sample]) -> Result:
     return ok, f"thrust {lo:.0f} to {hi:.0f} N (limits {MIN_THRUST:.0f} to {MAX_THRUST:.0f})"
 
 
+# ---------- Milestone 3: routes from the planner ----------
+
+DEFAULT_CHART = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "data", "emodnet_solent_dtm2024.csv.gz")
+
+
+@lru_cache(maxsize=4)
+def chart_grid(path: str = DEFAULT_CHART, draft: float = 0.5, margin: float = 1.0,
+               cell: float = 25.0):
+    """The planning grid the planner node builds, for checking the real track."""
+    from gnc.chart import SOLENT_ORIGIN, ChartGrid, LocalFrame, load_emodnet
+    return ChartGrid.from_bathymetry(load_emodnet(path), LocalFrame(*SOLENT_ORIGIN),
+                                     draft=draft, margin=margin, cell=cell)
+
+
+def check_planned_route(samples: list[Sample], min_leg: float = 300.0,
+                        settle_m: float = 60.0, max_rms: float = 2.0, max_error: float = 4.0,
+                        min_clearance: float = 100.0, arrival_radius: float = 10.0,
+                        chart: str = DEFAULT_CHART, grid=None) -> Result:
+    """R3.7: on a route from the planner, R2.2 on every leg of at least min_leg,
+    the track made good at least min_clearance from forbidden water, and a stop
+    within arrival_radius of the destination. `grid` replaces the chart in tests."""
+    notes, ok = [], True
+
+    legs = sorted({x.leg for x in samples if x.leg_length >= min_leg})
+    if not legs:
+        return False, f"no leg of {min_leg:.0f} m or more"
+    for leg in legs:
+        leg_ok, detail = check_track_following(samples, leg, settle_m, max_rms, max_error)
+        ok &= leg_ok
+        notes.append(f"leg {leg}: {detail}")
+
+    grid = grid or chart_grid(chart)
+    limit = min_clearance + 100.0
+    clearance = min(grid.distance_to_forbidden(x.north, x.east, limit) for x in samples)
+    ok &= clearance >= min_clearance
+    notes.append(f"track {clearance:.1f} m from forbidden water (>= {min_clearance:.0f})")
+
+    stop = next((x for x in samples if x.arrived), None)
+    if stop is None:
+        ok = False
+        notes.append("never arrived")
+    else:
+        # At the last waypoint: what is left of the last leg, and the offset from it.
+        miss = math.hypot(stop.leg_length - stop.along, stop.cross)
+        ok &= miss <= arrival_radius
+        notes.append(f"stopped {miss:.1f} m from the destination (<= {arrival_radius:.0f})")
+    return ok, "; ".join(notes)
+
+
+def check_no_route(samples: list[Sample], planned: bool, max_drift: float = 2.0) -> Result:
+    """R3.6: with no route, the planner says so and the boat does not start:
+    thrust stays zero and it drifts no more than max_drift (swell only)."""
+    if planned:
+        return False, "the planner returned a route"
+    if not samples:
+        return False, "no samples while waiting"
+    thrust = max(max(abs(x.left), abs(x.right)) for x in samples)
+    first = samples[0]
+    drift = max(math.hypot(x.north - first.north, x.east - first.east) for x in samples)
+    ok = thrust == 0.0 and drift <= max_drift
+    span = samples[-1].t - first.t
+    return ok, (f"no route; over {span:.0f} s thrust {thrust:.0f} N (= 0), "
+                f"drift {drift:.2f} m (<= {max_drift})")
+
+
 CHECKS = {
     "R2.2": check_track_following,
     "R2.3": check_convergence,
@@ -122,4 +190,6 @@ CHECKS = {
     "R2.5": check_heading,
     "R2.6": check_speed,
     "R2.7": check_thrust_limits,
+    "R3.6": check_no_route,
+    "R3.7": check_planned_route,
 }

@@ -93,6 +93,7 @@ class MotionController(Node):
 
         self.g = g
         self.last_t: float | None = None
+        self.last_thrust = (0.0, 0.0)
         self.route: RouteFollower | None = None
         self.waypoints: list[tuple[float, float]] = []
         self.route_topic = g("route_topic")
@@ -201,6 +202,7 @@ class MotionController(Node):
     # ---------- ROS boundary: out ----------
 
     def publish_thrust(self, left: float, right: float) -> None:
+        self.last_thrust = (float(left), float(right))
         self.left_pub.publish(Float64(data=float(left)))
         self.right_pub.publish(Float64(data=float(right)))
 

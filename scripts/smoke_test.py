@@ -66,7 +66,9 @@ class SmokeTest(Node):
             rclpy.spin_once(self, timeout_sec=0.05)
             if self.pose is not poses[-1]:
                 poses.append(self.pose)
-        return poses
+        # The loop stops on the first pose past the window, which can be a few
+        # milliseconds over it; keep only the poses inside.
+        return [p for p in poses if p.t - poses[0].t <= sim_seconds]
 
     def wait_for_sim(self) -> bool:
         deadline = time.monotonic() + WAIT_TIMEOUT_S
